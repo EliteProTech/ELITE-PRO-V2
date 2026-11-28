@@ -509,6 +509,12 @@ function isDuplicateMessage(message) {
     return false
 }
 
+function isLikelyFreshMessage(raw) {
+    const stamp = raw?.messageTimestamp
+    const timestamp = Number(stamp?.toNumber?.() ?? stamp) || 0
+    return !timestamp || timestamp >= BOT_START_TIME
+}
+
 function acceptMessage(raw) {
     if (gateResults.has(raw)) return gateResults.get(raw)
     const stamp = raw?.messageTimestamp
@@ -636,7 +642,7 @@ async function start() {
         const logger = pino({ level: 'silent' })
         const socket = EliteProTech = makeWASocket({
             auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) },
-            browser: Browsers.ubuntu('Chrome'),
+            browser: state.creds.registered ? Browsers.android('13') : Browsers.ubuntu('Chrome'),
             logger,
             ...(version ? { version } : {}),
             printQRInTerminal: false,
@@ -699,8 +705,8 @@ async function start() {
                 socket.rememberMessage(raw)
             }
 
-            if (type !== 'notify') return
             for (const raw of messages) {
+                if (type !== 'notify' && !isLikelyFreshMessage(raw)) continue
                 if (!acceptMessage(raw)) continue
                 setImmediate(async () => {
                     try {
@@ -868,12 +874,10 @@ const shutdown = async () => {
 }
 
 process.on('unhandledRejection', error => {
-    console.error('[UNHANDLED] Fatal promise rejection:', error)
-    process.exit(1)
+    console.error('[UNHANDLED]', error)
 })
 process.on('uncaughtException', error => {
-    console.error('[UNCAUGHT] Fatal exception:', error)
-    process.exit(1)
+    console.error('[UNCAUGHT]', error)
 })
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)
