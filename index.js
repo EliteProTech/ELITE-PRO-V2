@@ -246,7 +246,7 @@ export function wireEventDispatchers(EliteProTech) {
         if (wiredEventNames.has(name)) continue
         wiredEventNames.add(name)
         EliteProTech.ev.on(name, async (data) => {
-            if (name === 'messages.upsert' && data?.type === 'notify') {
+            if (name === 'messages.upsert') {
                 const messages = (data.messages || []).filter(acceptMessage)
                 if (!messages.length) return
                 data = { ...data, messages }
@@ -873,12 +873,28 @@ const shutdown = async () => {
     process.exit(0)
 }
 
-process.on('unhandledRejection', error => {
-    console.error('[UNHANDLED]', error)
-})
-process.on('uncaughtException', error => {
-    console.error('[UNCAUGHT]', error)
-})
+let fatalErrorInProgress = false
+function exitAfterFatalError(label, error) {
+    if (fatalErrorInProgress) return
+    fatalErrorInProgress = true
+    console.error(`[${label}] Fatal process error; exiting so the supervisor can restart safely:`, error)
+    if (!isWorker) {
+        supervisorStopping = true
+        try { supervisorWorker?.kill('SIGTERM') } catch {}
+    } else {
+        try {
+            if (healthServerRetryTimer) clearTimeout(healthServerRetryTimer)
+            if (reconnectTimer) clearTimeout(reconnectTimer)
+            if (reconnectStabilityTimer) clearTimeout(reconnectStabilityTimer)
+            EliteProTech?.ev.removeAllListeners()
+            EliteProTech?.ws?.close?.()
+        } catch {}
+    }
+    process.exit(1)
+}
+
+process.on('unhandledRejection', error => exitAfterFatalError('UNHANDLED', error))
+process.on('uncaughtException', error => exitAfterFatalError('UNCAUGHT', error))
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)
 

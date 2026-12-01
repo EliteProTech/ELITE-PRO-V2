@@ -1,6 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import { getGroupMetadata } from '../../lib/myfunc.js'
+import { getGroupMetadata, refreshOwnerCache } from '../../lib/myfunc.js'
 
 const OWNER_DB_PATH = path.join(process.cwd(), 'database', 'owner.json')
 
@@ -53,6 +53,7 @@ let handler = async (m, { EliteProTech, args }) => {
         return await m.reply(`${id} is already an owner.`)
     }
     writeOwners([...new Set([...owners, id])])
+    refreshOwnerCache()
 
     await m.reply(`Added ${id} as an owner.`)
 }

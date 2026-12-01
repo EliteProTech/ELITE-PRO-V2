@@ -1,6 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import { getGroupMetadata } from '../../lib/myfunc.js'
+import { getGroupMetadata, refreshOwnerCache } from '../../lib/myfunc.js'
 
 const OWNER_DB_PATH = path.join(process.cwd(), 'database', 'owner.json')
 
@@ -46,6 +46,7 @@ let handler = async (m, { EliteProTech, args }) => {
         return await m.reply(`${ownerId} is not in the owner list.`)
     }
     writeOwners(owners.filter(id => id !== ownerId))
+    refreshOwnerCache()
 
     await m.reply(`Removed ${ownerId} from owners.`)
 }

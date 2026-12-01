@@ -113,9 +113,29 @@ const AUDIO_SEC = 30;
 const WEBP_MAX = 900 * 1024;
 const WEBP_FIT_MAX = 960 * 1024;
 const ENC_TIMEOUT = 120000;
+const MAX_VISUAL_SESSIONS = 8;
+const MAX_SESSION_BYTES = 48 * 1024 * 1024;
+const MAX_CONCURRENT_JOBS = 2;
 
 const sessions = new Map();
+let activeJobs = 0;
 const NOLOG = { trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {}, child() { return NOLOG; }, level: 'silent' };
+
+function canStoreVisual(key, bytes) {
+  const now = Date.now();
+  let count = 0;
+  let totalBytes = 0;
+  for (const [sessionKey, session] of sessions) {
+    if (session.exp <= now) {
+      sessions.delete(sessionKey);
+      continue;
+    }
+    if (sessionKey === key) continue;
+    count++;
+    totalBytes += session.buf?.length || 0;
+  }
+  return count < MAX_VISUAL_SESSIONS && totalBytes + bytes <= MAX_SESSION_BYTES;
+}
 
 function friendly(msg) { const e = new Error(msg); e.friendly = true; return e; }
 
@@ -414,6 +434,10 @@ const execute = async (sock, m, args) => {
       await react('⏳');
       try {
         const vis = await saveVisual(info);
+        if (!canStoreVisual(key, vis.buf.length)) {
+          await react('⚠️');
+          return say(`⚠️ The sound-sticker queue is full. Up to ${MAX_VISUAL_SESSIONS} visuals and ${Math.round(MAX_SESSION_BYTES / 1024 / 1024)} MB are kept temporarily. Try again in a few minutes.`);
+        }
         vis.exp = Date.now() + SESSION_MS;
         sessions.set(key, vis);
         const t = setTimeout(() => { const s = sessions.get(key); if (s && s.exp <= Date.now()) sessions.delete(key); }, SESSION_MS + 1000);
@@ -452,7 +476,17 @@ const execute = async (sock, m, args) => {
     return say('❌ Unsupported media. Use a video for one-step mode, or use an image/sticker first and then audio, a voice note, or a video.');
   }
 
-const handler = async (m, { EliteProTech, args }) => execute(EliteProTech, m, args)
+const handler = async (m, { EliteProTech, args }) => {
+  if (activeJobs >= MAX_CONCURRENT_JOBS) {
+    return m.reply('⚠️ Sound-sticker processing is busy. Please try again shortly.');
+  }
+  activeJobs++;
+  try {
+    return await execute(EliteProTech, m, args);
+  } finally {
+    activeJobs--;
+  }
+}
 
 handler.command = ['saudio', 'stickeraudio', 'stikeraudio']
 
