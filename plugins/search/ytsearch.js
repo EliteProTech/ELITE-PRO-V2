@@ -1,4 +1,4 @@
-import yts from 'yt-search'
+import { searchYouTube } from '../../lib/ytsearch.js'
 
 let handler = async (m, { EliteProTech, text }) => {
     const query = text.trim()
@@ -8,8 +8,7 @@ let handler = async (m, { EliteProTech, text }) => {
 
     let results
     try {
-        const search = await yts(query)
-        results = search.videos.slice(0, 10)
+        results = await searchYouTube(query, 10)
     } catch (error) {
         return await m.reply(`Search failed: ${error.message || String(error)}`)
     }

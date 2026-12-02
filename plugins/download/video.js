@@ -1,5 +1,5 @@
 import axios from 'axios'
-import yts from 'yt-search'
+import { searchYouTube } from '../../lib/ytsearch.js'
 
 const API_URL = 'https://api.eliteprotech.site/download/ytmp4'
 
@@ -61,14 +61,24 @@ let handler = async (m, { text = '', command, EliteProTech }) => {
 
     try {
         if (videoId) {
-            video = await yts({ videoId })
+            video = {
+                videoId,
+                title: 'YouTube video',
+                author: { name: 'Unknown' },
+                seconds: 1,
+                timestamp: '',
+                views: 0
+            }
         } else {
-            const search = await yts(input)
-            video = search.videos?.[0]
+            video = (await searchYouTube(input, 1))[0]
             videoId = video?.videoId || ''
         }
     } catch (error) {
-        return m.reply(`YouTube search failed: ${error.message || String(error)}`)
+        const message = String(error?.message || error || 'Unknown search error')
+        if (error?.code === 'HPE_HEADER_OVERFLOW' || /header overflow/i.test(message)) {
+            return m.reply('YouTube search returned oversized response headers. Please retry in a moment.')
+        }
+        return m.reply(`Search failed: ${message.slice(0, 300)}`)
     }
 
     if (!videoId || !video) return m.reply(`No YouTube video found for "${input}".`)

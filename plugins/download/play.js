@@ -1,5 +1,5 @@
 import axios from 'axios'
-import yts from 'yt-search'
+import { searchYouTube } from '../../lib/ytsearch.js'
 
 const API_URL = 'https://api.eliteprotech.site/download/ytmp3'
 
@@ -78,13 +78,23 @@ let handler = async (m, { EliteProTech, text = '' }) => {
         const videoId = getVideoId(query)
 
         if (videoId) {
-            video = await yts({ videoId })
+            video = {
+                videoId,
+                title: 'YouTube video',
+                author: { name: 'Unknown' },
+                seconds: 1,
+                timestamp: '',
+                views: 0
+            }
         } else {
-            const search = await yts(query)
-            video = search.videos?.[0]
+            video = (await searchYouTube(query, 1))[0]
         }
     } catch (error) {
-        return m.reply(`Search failed: ${error.message || error}`)
+        const message = String(error?.message || error || 'Unknown search error')
+        if (error?.code === 'HPE_HEADER_OVERFLOW' || /header overflow/i.test(message)) {
+            return m.reply('YouTube search returned oversized response headers. Please retry in a moment.')
+        }
+        return m.reply(`Search failed: ${message.slice(0, 300)}`)
     }
 
     if (!video?.videoId) {
@@ -151,7 +161,6 @@ let handler = async (m, { EliteProTech, text = '' }) => {
             await m.reply(watchCard)
         }
 
-        // Download the actual MP3
         const file = await axios.get(downloadUrl, {
             responseType: 'arraybuffer',
             timeout: 180000,
