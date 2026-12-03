@@ -353,17 +353,11 @@ function extractCommandFromMessage(m) {
 export default async function handleMessage(EliteProTech, m) {
     try {
         const { body, isButtonResponse } = extractCommandFromMessage(m)
-        if (!body) {
-            if (DIAGNOSTIC_LOGS) console.info(`[DIAG:COMMAND] ignored ${JSON.stringify({ id: String(m?.id || '').slice(-8), reason: 'empty-command-body' })}`)
-            return
-        }
+        if (!body) return
         m.text = body
         m.isButtonResponse = isButtonResponse
 
-        if (global.botMode === 'self' && !m.isOwner && !m.fromMe) {
-            if (DIAGNOSTIC_LOGS) console.info(`[DIAG:COMMAND] ignored ${JSON.stringify({ id: String(m?.id || '').slice(-8), reason: 'self-mode-non-owner' })}`)
-            return
-        }
+        if (global.botMode === 'self' && !m.isOwner && !m.fromMe) return
 
         const notifReply = async (text, title) => {
             await sendNotification(EliteProTech, m, title, text)
@@ -408,19 +402,12 @@ export default async function handleMessage(EliteProTech, m) {
             const command = args.shift().toLowerCase()
 
             const handler = plugins.get(command)
-            if (!handler) {
-                if (DIAGNOSTIC_LOGS) console.info(`[DIAG:COMMAND] ignored ${JSON.stringify({ id: String(m?.id || '').slice(-8), reason: 'unknown-button-command', command })}`)
-                return
-            }
+            if (!handler) return
 
             const denied = checkAccess(handler)
-            if (denied) {
-                if (DIAGNOSTIC_LOGS) console.info(`[DIAG:COMMAND] denied ${JSON.stringify({ id: String(m?.id || '').slice(-8), command, button: true })}`)
-                return
-            }
+            if (denied) return
 
             logCommandUsage(command, '(button)')
-            if (DIAGNOSTIC_LOGS) console.info(`[DIAG:COMMAND] handler-start ${JSON.stringify({ id: String(m?.id || '').slice(-8), command, button: true })}`)
             return await handler(m, {
                 EliteProTech,
                 args,
@@ -435,13 +422,9 @@ export default async function handleMessage(EliteProTech, m) {
             if (!handler.customPrefix) continue
             if (!handler.customPrefix.test(m.text)) continue
             const denied = checkAccess(handler)
-            if (denied) {
-                if (DIAGNOSTIC_LOGS) console.info(`[DIAG:COMMAND] denied ${JSON.stringify({ id: String(m?.id || '').slice(-8), customPrefix: handler.customPrefix.toString() })}`)
-                return
-            }
+            if (denied) return
             const text = m.text.replace(handler.customPrefix, '').trim()
             logCommandUsage(handler.customPrefix.toString(), '(custom prefix)')
-            if (DIAGNOSTIC_LOGS) console.info(`[DIAG:COMMAND] handler-start ${JSON.stringify({ id: String(m?.id || '').slice(-8), customPrefix: handler.customPrefix.toString() })}`)
             return await handler(m, {
                 EliteProTech,
                 args: text ? text.split(/\s+/) : [],
@@ -453,29 +436,16 @@ export default async function handleMessage(EliteProTech, m) {
         }
 
         const prefix = global.prefix
-        if (prefix && !m.text.startsWith(prefix)) {
-            if (DIAGNOSTIC_LOGS) console.info(`[DIAG:COMMAND] ignored ${JSON.stringify({ id: String(m?.id || '').slice(-8), reason: 'prefix-mismatch', expectedPrefix: prefix })}`)
-            return
-        }
+        if (prefix && !m.text.startsWith(prefix)) return
         const body2 = m.text.slice(prefix.length).trim()
-        if (!body2) {
-            if (DIAGNOSTIC_LOGS) console.info(`[DIAG:COMMAND] ignored ${JSON.stringify({ id: String(m?.id || '').slice(-8), reason: 'empty-after-prefix' })}`)
-            return
-        }
+        if (!body2) return
         const args = body2.split(/\s+/)
         const command = args.shift().toLowerCase()
         const handler = plugins.get(command)
-        if (!handler) {
-            if (DIAGNOSTIC_LOGS) console.info(`[DIAG:COMMAND] ignored ${JSON.stringify({ id: String(m?.id || '').slice(-8), reason: 'unknown-command', command })}`)
-            return
-        }
+        if (!handler) return
         const denied = checkAccess(handler)
-        if (denied) {
-            if (DIAGNOSTIC_LOGS) console.info(`[DIAG:COMMAND] denied ${JSON.stringify({ id: String(m?.id || '').slice(-8), command })}`)
-            return
-        }
+        if (denied) return
         logCommandUsage(command)
-        if (DIAGNOSTIC_LOGS) console.info(`[DIAG:COMMAND] handler-start ${JSON.stringify({ id: String(m?.id || '').slice(-8), command })}`)
         await handler(m, {
             EliteProTech,
             args,
@@ -485,7 +455,7 @@ export default async function handleMessage(EliteProTech, m) {
             notifReply
         })
     } catch (e) {
-        console.error(`[DIAG:COMMAND] handler-error id=${String(m?.id || '').slice(-8) || 'none'}`, e)
+        console.error(e)
     }
 }
 
@@ -518,85 +488,9 @@ let reconnectAttempts = 0
 const processedMessageKeys = new Map()
 const MESSAGE_DEDUP_TTL = 5 * 60 * 1000
 const MESSAGE_DEDUP_LIMIT = 10_000
-const DIAGNOSTIC_LOGS = true
-const DIAGNOSTIC_LOG_MESSAGE_TEXT = process.env.DIAGNOSTIC_LOG_MESSAGE_TEXT === 'true'
-const MEMORY_DIAGNOSTIC_INTERVAL = 5 * 60 * 1000
 const isWorker = process.argv.includes('--child')
 let supervisorWorker = null
 let supervisorStopping = false
-
-function diagnosticChatKind(jid) {
-    if (!jid) return 'unknown'
-    if (jid === 'status@broadcast') return 'status'
-    if (jid.endsWith('@g.us')) return 'group'
-    if (jid.endsWith('@newsletter')) return 'newsletter'
-    if (jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid')) return 'dm'
-    return 'other'
-}
-
-function diagnosticMessage(raw) {
-    const key = raw?.key || {}
-    const id = String(key.id || '')
-    return {
-        id: id ? id.slice(-8) : 'none',
-        chat: diagnosticChatKind(key.remoteJid || key.remoteJidAlt),
-        fromMe: Boolean(key.fromMe),
-        type: Object.keys(raw?.message || {})[0] || 'none',
-        hasMessage: Boolean(raw?.message && Object.keys(raw.message).length),
-        messageKeys: Object.keys(raw?.message || {}).slice(0, 8),
-        messageStubType: raw?.messageStubType || undefined,
-        timestamp: Number(raw?.messageTimestamp?.toNumber?.() ?? raw?.messageTimestamp) || 0
-    }
-}
-
-function diagnosticText(message) {
-    if (!DIAGNOSTIC_LOG_MESSAGE_TEXT) return undefined
-    const content = message?.message || message?.msg || {}
-    const text = message?.text ||
-        content.conversation ||
-        content.extendedTextMessage?.text ||
-        content.imageMessage?.caption ||
-        content.videoMessage?.caption ||
-        content.documentMessage?.caption ||
-        content.buttonsResponseMessage?.selectedButtonId ||
-        content.templateButtonReplyMessage?.selectedId ||
-        content.listResponseMessage?.singleSelectReply?.selectedRowId || ''
-    const normalized = String(text).replace(/\s+/g, ' ').trim()
-    return normalized ? normalized.slice(0, 180) : undefined
-}
-
-function logMemoryDiagnostic(reason) {
-    if (!DIAGNOSTIC_LOGS) return
-    const memory = process.memoryUsage()
-    const toMb = value => Math.round(value / 1024 / 1024)
-    console.info(`[DIAG:MEMORY] ${JSON.stringify({
-        reason,
-        rssMb: toMb(memory.rss),
-        heapUsedMb: toMb(memory.heapUsed),
-        heapTotalMb: toMb(memory.heapTotal),
-        externalMb: toMb(memory.external),
-        arrayBuffersMb: toMb(memory.arrayBuffers),
-        uptimeMin: Math.round(process.uptime() / 60)
-    })}`)
-}
-
-function collectAckDiagnostics(value, results = [], depth = 0) {
-    if (!value || typeof value !== 'object' || depth > 6) return results
-    if (value.tag === 'ack') {
-        results.push({
-            class: value.attrs?.class,
-            type: value.attrs?.type,
-            id: value.attrs?.id ? String(value.attrs.id).slice(-8) : undefined
-        })
-    }
-    if (Array.isArray(value.content)) {
-        for (const child of value.content) collectAckDiagnostics(child, results, depth + 1)
-    }
-    return results
-}
-
-const memoryDiagnosticTimer = setInterval(() => logMemoryDiagnostic('periodic'), MEMORY_DIAGNOSTIC_INTERVAL)
-memoryDiagnosticTimer.unref?.()
 
 async function loadRuntime() {
     if (!pluginsLoaded) {
@@ -650,9 +544,6 @@ function acceptMessage(raw) {
     const stale = !isStatus && Boolean(timestamp && timestamp < BOT_START_TIME)
     const duplicate = !stale && isDuplicateMessage(raw)
     const accepted = !stale && !duplicate
-    if (!accepted && DIAGNOSTIC_LOGS) {
-        console.info(`[DIAG:MESSAGE] filtered reason=${stale ? 'older-than-process-start' : 'duplicate'} ${JSON.stringify(diagnosticMessage(raw))}`)
-    }
     gateResults.set(raw, accepted)
     return accepted
 }
@@ -795,21 +686,6 @@ async function start() {
             cachedGroupMetadata: async (jid) => getGroupMetadata(EliteProTech, jid),
             getMessage: async (key) => socket.getStoredMessage?.(key),
         })
-        if (typeof socket.ws?.on === 'function' && typeof socket.ws?.emit === 'function') {
-            socket.ws.on('CB:status', node => {
-                const diagnostic = {
-                    id: String(node?.attrs?.id || '').slice(-8) || 'none',
-                    from: diagnosticChatKind(node?.attrs?.from),
-                    type: node?.attrs?.type || 'none',
-                    offline: Boolean(node?.attrs?.offline),
-                    autoView: Boolean(global.autoViewStatus),
-                    autoLike: Boolean(global.autoLikeStatus)
-                }
-                if (DIAGNOSTIC_LOGS) console.info(`[DIAG:STATUS] native-handler-received ${JSON.stringify(diagnostic)}`)
-            })
-        } else {
-            console.warn('[STATUS] Baileys raw status event bridge is unavailable.')
-        }
         let socketOpened = false
 
         bind(socket)
@@ -857,59 +733,26 @@ async function start() {
             if (update?.registered === false) disableReconnectForLogout()
         })
 
-        socket.ev.on('messages.upsert', async ({ messages, type }) => {
+        socket.ev.on('messages.upsert', async ({ messages }) => {
             if (socket !== EliteProTech) return
             if (!messages?.length) return
-            if (DIAGNOSTIC_LOGS) {
-                console.info(`[DIAG:MESSAGE] upsert type=${type || 'unknown'} count=${messages.length} wsOpen=${socket.ws?.isOpen !== false}`)
-                for (const raw of messages.slice(0, 5)) {
-                    const snapshot = diagnosticMessage(raw)
-                    const text = diagnosticText(raw)
-                    console.info(`[DIAG:MESSAGE] received ${JSON.stringify(text ? { ...snapshot, textPreview: text } : snapshot)}`)
-                }
-                if (messages.length > 5) console.info(`[DIAG:MESSAGE] omitted=${messages.length - 5}`)
-            }
             for (const raw of messages) {
                 socket.rememberMessage(raw)
             }
 
             for (const raw of messages) {
-                if (!isLikelyFreshMessage(raw)) {
-                    if (DIAGNOSTIC_LOGS) console.info(`[DIAG:MESSAGE] filtered reason=older-than-process-start upsertType=${type || 'unknown'} ${JSON.stringify(diagnosticMessage(raw))}`)
-                    continue
-                }
+                if (!isLikelyFreshMessage(raw)) continue
                 if (!acceptMessage(raw)) continue
                 setImmediate(async () => {
                     try {
                         let m = raw
-                        if (!m?.message || !Object.keys(m.message).length) {
-                            if (DIAGNOSTIC_LOGS) console.warn(`[DIAG:DISPATCH] skipped ${JSON.stringify({
-                                reason: 'missing-message-content',
-                                upsertType: type || 'unknown',
-                                ...diagnosticMessage(raw)
-                            })}`)
-                            return
-                        }
-                        if (m.key.remoteJid === 'status@broadcast') return
-                        if (DIAGNOSTIC_LOGS) console.info(`[DIAG:DISPATCH] start ${JSON.stringify(diagnosticMessage(raw))}`)
+                        if (!m?.message || m.key.remoteJid === 'status@broadcast') return
                         m = await smsg(socket, m)
                         if (m) {
-                            if (DIAGNOSTIC_LOGS) console.info(`[DIAG:DISPATCH] parsed ${JSON.stringify({
-                                id: String(m.id || '').slice(-8) || 'none',
-                                chat: diagnosticChatKind(m.chat),
-                                hasText: Boolean(m.text),
-                                textLength: String(m.text || '').length,
-                                commandPrefix: Boolean(m.text && global.prefix && m.text.startsWith(global.prefix)),
-                                ...(DIAGNOSTIC_LOG_MESSAGE_TEXT && m.text ? { textPreview: String(m.text).replace(/\s+/g, ' ').trim().slice(0, 180) } : {})
-                            })}`)
-                            if (DIAGNOSTIC_LOGS) console.info(`[DIAG:DISPATCH] handler-call ${String(m.id || '').slice(-8) || 'none'}`)
                             await handleMessage(socket, m)
-                            if (DIAGNOSTIC_LOGS) console.info(`[DIAG:DISPATCH] handler-return ${String(m.id || '').slice(-8) || 'none'}`)
-                        } else if (DIAGNOSTIC_LOGS) {
-                            console.info('[DIAG:DISPATCH] smsg returned no parsed message')
                         }
                     } catch (e) {
-                        console.error(`[DIAG:DISPATCH] failed id=${String(raw?.key?.id || '').slice(-8) || 'none'}`, e)
+                        console.error('[MESSAGE] Failed to process message:', e)
                     }
                 })
             }
@@ -942,7 +785,6 @@ async function start() {
                 }
                 wireEventDispatchers(socket)
                 await followConfiguredNewsletters(socket)
-                logMemoryDiagnostic('connection-open')
                 console.log(chalk.greenBright(`[CONNECTION] Connected as ${socket.decodeJid(socket.user.id)}`))
                 if (!connectionAnnounced) {
                     connectionAnnounced = true
@@ -978,20 +820,6 @@ async function start() {
                 const reason = errorMessage.replace(/\s+/g, ' ').trim().slice(0, 120)
                 const code = statusCode || 'unknown'
                 const detail = reason ? `: ${reason}` : ''
-                if (DIAGNOSTIC_LOGS) {
-                    const error = lastDisconnect?.error
-                    const rawData = error?.data || error?.output?.payload || error?.cause?.data
-                    console.warn(`[CONNECTION:DIAG] ${JSON.stringify({
-                        code,
-                        errorName: error?.name || 'unknown',
-                        reason: reason || 'none',
-                        ackNodes: collectAckDiagnostics(rawData),
-                        errorDataTag: rawData?.tag || undefined,
-                        errorDataKeys: rawData && typeof rawData === 'object' ? Object.keys(rawData).slice(0, 12) : []
-                    })}`)
-                    logMemoryDiagnostic('connection-close')
-                }
-
                 closeSocket(socket)
                 if (EliteProTech === socket) EliteProTech = null
 
