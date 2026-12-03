@@ -13,6 +13,7 @@ import './config.js'
 
 suppressSignalLogs()
 
+const SESSION_API_URL = process.env.SESSION_API_URL || 'https://session.eliteprotech.site/api/session/retrieve'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const pluginDir = path.join(__dirname, 'plugins')
 const eventDir = path.join(__dirname, 'lib', 'events')
@@ -107,9 +108,28 @@ async function followConfiguredNewsletters(EliteProTech) {
 function parseSessionData(raw) {
     const trimmed = raw.trim()
     if (trimmed.startsWith('{')) {
-        return JSON.parse(trimmed)
+        return JSON.parse(trimmed, BufferJSON.reviver)
     }
-    return JSON.parse(Buffer.from(trimmed, 'base64').toString('utf-8'))
+    return JSON.parse(Buffer.from(trimmed, 'base64').toString('utf-8'), BufferJSON.reviver)
+}
+
+async function loadSessionData(raw) {
+    const trimmed = String(raw || '').trim()
+    if (trimmed.startsWith('{')) {
+        return parseSessionData(trimmed)
+    }
+
+    const sessionId = trimmed.startsWith('SESSION_ID=') ? trimmed.slice('SESSION_ID='.length).trim() : trimmed
+    const response = await fetch(SESSION_API_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId }),
+        signal: AbortSignal.timeout(20000)
+    })
+    if (!response.ok) {
+        throw new Error(`Session API returned HTTP ${response.status}.`)
+    }
+    return JSON.parse(await response.text(), BufferJSON.reviver)
 }
 
 function getPluginFiles(dir) {
@@ -620,18 +640,29 @@ async function start() {
 
         const sessionPath = path.join(__dirname, 'session')
         const credsPath = path.join(sessionPath, 'creds.json')
+        let sessionBundle = null
         if ((!fs.existsSync(credsPath) || fs.statSync(credsPath).size === 0) && global.session) {
             try {
-                const sessionData = parseSessionData(global.session)
+                const sessionData = await loadSessionData(global.session)
+                const sessionCreds = sessionData?.creds || sessionData
+                if (!sessionCreds || typeof sessionCreds !== 'object' || Array.isArray(sessionCreds)) {
+                    throw new Error('SESSION_ID does not contain valid credentials.')
+                }
+                if (sessionData?.creds && sessionData?.keys) sessionBundle = sessionData
                 fs.mkdirSync(path.dirname(credsPath), { recursive: true })
-                fs.writeFileSync(credsPath, JSON.stringify(sessionData, null, 2))
-                console.log(chalk.greenBright('Session restored from SESSION_ID'))
+                fs.writeFileSync(credsPath, JSON.stringify(sessionCreds, BufferJSON.replacer, 2))
+                console.log(chalk.greenBright('Credentials restored from SESSION_ID'))
             } catch (err) {
-                console.error(chalk.redBright(`Invalid SESSION_ID, falling back to pairing`))
+                console.error(chalk.redBright('Could not restore credentials from SESSION_ID:'), err?.message || err)
+                throw new Error('SESSION_ID restore failed; check the session API and stored credentials.')
             }
         }
 
         const { state, saveCreds } = await useMultiFileAuthState(sessionPath)
+        if (sessionBundle?.keys) {
+            await state.keys.set(sessionBundle.keys)
+            console.log(chalk.greenBright('Signal keys restored from SESSION_ID'))
+        }
         let version
         try {
             const latest = await fetchLatestBaileysVersion()
