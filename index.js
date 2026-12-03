@@ -686,9 +686,20 @@ async function start() {
         })
         if (typeof socket.ws?.on === 'function' && typeof socket.ws?.emit === 'function') {
             socket.ws.on('CB:status', node => {
-                if (node?.attrs?.from !== 'status@broadcast') return
-                if (!global.autoViewStatus && !global.autoLikeStatus) return
-                socket.ws.emit('CB:message', node)
+                const isStatusBroadcast = node?.attrs?.from === 'status@broadcast'
+                if (isStatusBroadcast && (global.autoViewStatus || global.autoLikeStatus)) {
+                    socket.ws.emit('CB:message', node)
+                    return
+                }
+
+                if (typeof socket.sendMessageAck !== 'function') {
+                    console.error('[STATUS] Baileys cannot acknowledge a top-level status stanza.')
+                    return
+                }
+
+                void socket.sendMessageAck(node).catch(error => {
+                    console.error('[STATUS] Top-level status acknowledgement failed:', error?.message || error)
+                })
             })
         } else {
             console.warn('[STATUS] Baileys raw status event bridge is unavailable.')
