@@ -488,9 +488,65 @@ let reconnectAttempts = 0
 const processedMessageKeys = new Map()
 const MESSAGE_DEDUP_TTL = 5 * 60 * 1000
 const MESSAGE_DEDUP_LIMIT = 10_000
+const DIAGNOSTIC_LOGS = true
+const MEMORY_DIAGNOSTIC_INTERVAL = 5 * 60 * 1000
 const isWorker = process.argv.includes('--child')
 let supervisorWorker = null
 let supervisorStopping = false
+
+function diagnosticChatKind(jid) {
+    if (!jid) return 'unknown'
+    if (jid === 'status@broadcast') return 'status'
+    if (jid.endsWith('@g.us')) return 'group'
+    if (jid.endsWith('@newsletter')) return 'newsletter'
+    if (jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid')) return 'dm'
+    return 'other'
+}
+
+function diagnosticMessage(raw) {
+    const key = raw?.key || {}
+    const id = String(key.id || '')
+    return {
+        id: id ? id.slice(-8) : 'none',
+        chat: diagnosticChatKind(key.remoteJid || key.remoteJidAlt),
+        fromMe: Boolean(key.fromMe),
+        type: Object.keys(raw?.message || {})[0] || 'none',
+        timestamp: Number(raw?.messageTimestamp?.toNumber?.() ?? raw?.messageTimestamp) || 0
+    }
+}
+
+function logMemoryDiagnostic(reason) {
+    if (!DIAGNOSTIC_LOGS) return
+    const memory = process.memoryUsage()
+    const toMb = value => Math.round(value / 1024 / 1024)
+    console.info(`[DIAG:MEMORY] ${JSON.stringify({
+        reason,
+        rssMb: toMb(memory.rss),
+        heapUsedMb: toMb(memory.heapUsed),
+        heapTotalMb: toMb(memory.heapTotal),
+        externalMb: toMb(memory.external),
+        arrayBuffersMb: toMb(memory.arrayBuffers),
+        uptimeMin: Math.round(process.uptime() / 60)
+    })}`)
+}
+
+function collectAckDiagnostics(value, results = [], depth = 0) {
+    if (!value || typeof value !== 'object' || depth > 6) return results
+    if (value.tag === 'ack') {
+        results.push({
+            class: value.attrs?.class,
+            type: value.attrs?.type,
+            id: value.attrs?.id ? String(value.attrs.id).slice(-8) : undefined
+        })
+    }
+    if (Array.isArray(value.content)) {
+        for (const child of value.content) collectAckDiagnostics(child, results, depth + 1)
+    }
+    return results
+}
+
+const memoryDiagnosticTimer = setInterval(() => logMemoryDiagnostic('periodic'), MEMORY_DIAGNOSTIC_INTERVAL)
+memoryDiagnosticTimer.unref?.()
 
 async function loadRuntime() {
     if (!pluginsLoaded) {
@@ -541,7 +597,12 @@ function acceptMessage(raw) {
     const stamp = raw?.messageTimestamp
     const timestamp = Number(stamp?.toNumber?.() ?? stamp) || 0
     const isStatus = raw?.key?.remoteJid === 'status@broadcast'
-    const accepted = (isStatus || !(timestamp && timestamp < BOT_START_TIME)) && !isDuplicateMessage(raw)
+    const stale = !isStatus && Boolean(timestamp && timestamp < BOT_START_TIME)
+    const duplicate = !stale && isDuplicateMessage(raw)
+    const accepted = !stale && !duplicate
+    if (!accepted && DIAGNOSTIC_LOGS) {
+        console.info(`[DIAG:MESSAGE] filtered reason=${stale ? 'older-than-process-start' : 'duplicate'} ${JSON.stringify(diagnosticMessage(raw))}`)
+    }
     gateResults.set(raw, accepted)
     return accepted
 }
@@ -685,9 +746,37 @@ async function start() {
             getMessage: async (key) => socket.getStoredMessage?.(key),
         })
         if (typeof socket.ws?.on === 'function' && typeof socket.ws?.emit === 'function') {
+            if (typeof socket.sendMessageAck === 'function') {
+                const sendMessageAck = socket.sendMessageAck.bind(socket)
+                socket.sendMessageAck = async node => {
+                    try {
+                        const result = await sendMessageAck(node)
+                        if (DIAGNOSTIC_LOGS && node?.tag === 'status') {
+                            console.info(`[DIAG:ACK] sent class=status id=${String(node.attrs?.id || '').slice(-8) || 'none'} type=${node.attrs?.type || 'none'} offline=${Boolean(node.attrs?.offline)}`)
+                        }
+                        return result
+                    } catch (error) {
+                        if (node?.tag === 'status') {
+                            console.error(`[DIAG:ACK] failed class=status id=${String(node.attrs?.id || '').slice(-8) || 'none'} type=${node.attrs?.type || 'none'} reason=${error?.message || error}`)
+                        }
+                        throw error
+                    }
+                }
+            }
+
             socket.ws.on('CB:status', node => {
                 const isStatusBroadcast = node?.attrs?.from === 'status@broadcast'
+                const diagnostic = {
+                    id: String(node?.attrs?.id || '').slice(-8) || 'none',
+                    from: diagnosticChatKind(node?.attrs?.from),
+                    type: node?.attrs?.type || 'none',
+                    offline: Boolean(node?.attrs?.offline),
+                    autoView: Boolean(global.autoViewStatus),
+                    autoLike: Boolean(global.autoLikeStatus)
+                }
+                if (DIAGNOSTIC_LOGS) console.info(`[DIAG:STATUS] received ${JSON.stringify(diagnostic)}`)
                 if (isStatusBroadcast && (global.autoViewStatus || global.autoLikeStatus)) {
+                    if (DIAGNOSTIC_LOGS) console.info(`[DIAG:STATUS] routing-to-baileys-message-handler id=${diagnostic.id}`)
                     socket.ws.emit('CB:message', node)
                     return
                 }
@@ -697,6 +786,7 @@ async function start() {
                     return
                 }
 
+                if (DIAGNOSTIC_LOGS) console.info(`[DIAG:STATUS] acknowledge-only id=${diagnostic.id}`)
                 void socket.sendMessageAck(node).catch(error => {
                     console.error('[STATUS] Top-level status acknowledgement failed:', error?.message || error)
                 })
@@ -754,19 +844,41 @@ async function start() {
         socket.ev.on('messages.upsert', async ({ messages, type }) => {
             if (socket !== EliteProTech) return
             if (!messages?.length) return
+            if (DIAGNOSTIC_LOGS) {
+                console.info(`[DIAG:MESSAGE] upsert type=${type || 'unknown'} count=${messages.length} wsOpen=${socket.ws?.isOpen !== false}`)
+                for (const raw of messages.slice(0, 5)) {
+                    console.info(`[DIAG:MESSAGE] received ${JSON.stringify(diagnosticMessage(raw))}`)
+                }
+                if (messages.length > 5) console.info(`[DIAG:MESSAGE] omitted=${messages.length - 5}`)
+            }
             for (const raw of messages) {
                 socket.rememberMessage(raw)
             }
 
             for (const raw of messages) {
-                if (type !== 'notify' && !isLikelyFreshMessage(raw)) continue
+                if (type !== 'notify' && !isLikelyFreshMessage(raw)) {
+                    if (DIAGNOSTIC_LOGS) console.info(`[DIAG:MESSAGE] filtered reason=non-notify-old-message ${JSON.stringify(diagnosticMessage(raw))}`)
+                    continue
+                }
                 if (!acceptMessage(raw)) continue
                 setImmediate(async () => {
                     try {
                         let m = raw
                         if (!m?.message || m.key.remoteJid === 'status@broadcast') return
+                        if (DIAGNOSTIC_LOGS) console.info(`[DIAG:DISPATCH] start ${JSON.stringify(diagnosticMessage(raw))}`)
                         m = await smsg(socket, m)
-                        if (m) await handleMessage(socket, m)
+                        if (m) {
+                            if (DIAGNOSTIC_LOGS) console.info(`[DIAG:DISPATCH] parsed ${JSON.stringify({
+                                id: String(m.id || '').slice(-8) || 'none',
+                                chat: diagnosticChatKind(m.chat),
+                                hasText: Boolean(m.text),
+                                textLength: String(m.text || '').length,
+                                commandPrefix: Boolean(m.text && global.prefix && m.text.startsWith(global.prefix))
+                            })}`)
+                            await handleMessage(socket, m)
+                        } else if (DIAGNOSTIC_LOGS) {
+                            console.info('[DIAG:DISPATCH] smsg returned no parsed message')
+                        }
                     } catch (e) {
                         console.error('[MESSAGE] Failed to process message:', e)
                     }
@@ -801,6 +913,7 @@ async function start() {
                 }
                 wireEventDispatchers(socket)
                 await followConfiguredNewsletters(socket)
+                logMemoryDiagnostic('connection-open')
                 console.log(chalk.greenBright(`[CONNECTION] Connected as ${socket.decodeJid(socket.user.id)}`))
                 if (!connectionAnnounced) {
                     connectionAnnounced = true
@@ -836,6 +949,19 @@ async function start() {
                 const reason = errorMessage.replace(/\s+/g, ' ').trim().slice(0, 120)
                 const code = statusCode || 'unknown'
                 const detail = reason ? `: ${reason}` : ''
+                if (DIAGNOSTIC_LOGS) {
+                    const error = lastDisconnect?.error
+                    const rawData = error?.data || error?.output?.payload || error?.cause?.data
+                    console.warn(`[CONNECTION:DIAG] ${JSON.stringify({
+                        code,
+                        errorName: error?.name || 'unknown',
+                        reason: reason || 'none',
+                        ackNodes: collectAckDiagnostics(rawData),
+                        errorDataTag: rawData?.tag || undefined,
+                        errorDataKeys: rawData && typeof rawData === 'object' ? Object.keys(rawData).slice(0, 12) : []
+                    })}`)
+                    logMemoryDiagnostic('connection-close')
+                }
 
                 closeSocket(socket)
                 if (EliteProTech === socket) EliteProTech = null
