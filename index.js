@@ -905,8 +905,8 @@ async function start() {
             }
 
             for (const raw of messages) {
-                if (type !== 'notify' && !isLikelyFreshMessage(raw)) {
-                    if (DIAGNOSTIC_LOGS) console.info(`[DIAG:MESSAGE] filtered reason=non-notify-old-message ${JSON.stringify(diagnosticMessage(raw))}`)
+                if (!isLikelyFreshMessage(raw)) {
+                    if (DIAGNOSTIC_LOGS) console.info(`[DIAG:MESSAGE] filtered reason=older-than-process-start upsertType=${type || 'unknown'} ${JSON.stringify(diagnosticMessage(raw))}`)
                     continue
                 }
                 if (!acceptMessage(raw)) continue
