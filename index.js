@@ -542,6 +542,9 @@ function diagnosticMessage(raw) {
         chat: diagnosticChatKind(key.remoteJid || key.remoteJidAlt),
         fromMe: Boolean(key.fromMe),
         type: Object.keys(raw?.message || {})[0] || 'none',
+        hasMessage: Boolean(raw?.message && Object.keys(raw.message).length),
+        messageKeys: Object.keys(raw?.message || {}).slice(0, 8),
+        messageStubType: raw?.messageStubType || undefined,
         timestamp: Number(raw?.messageTimestamp?.toNumber?.() ?? raw?.messageTimestamp) || 0
     }
 }
@@ -793,26 +796,7 @@ async function start() {
             getMessage: async (key) => socket.getStoredMessage?.(key),
         })
         if (typeof socket.ws?.on === 'function' && typeof socket.ws?.emit === 'function') {
-            if (typeof socket.sendMessageAck === 'function') {
-                const sendMessageAck = socket.sendMessageAck.bind(socket)
-                socket.sendMessageAck = async node => {
-                    try {
-                        const result = await sendMessageAck(node)
-                        if (DIAGNOSTIC_LOGS && node?.tag === 'status') {
-                            console.info(`[DIAG:ACK] sent class=status id=${String(node.attrs?.id || '').slice(-8) || 'none'} type=${node.attrs?.type || 'none'} offline=${Boolean(node.attrs?.offline)}`)
-                        }
-                        return result
-                    } catch (error) {
-                        if (node?.tag === 'status') {
-                            console.error(`[DIAG:ACK] failed class=status id=${String(node.attrs?.id || '').slice(-8) || 'none'} type=${node.attrs?.type || 'none'} reason=${error?.message || error}`)
-                        }
-                        throw error
-                    }
-                }
-            }
-
             socket.ws.on('CB:status', node => {
-                const isStatusBroadcast = node?.attrs?.from === 'status@broadcast'
                 const diagnostic = {
                     id: String(node?.attrs?.id || '').slice(-8) || 'none',
                     from: diagnosticChatKind(node?.attrs?.from),
@@ -821,22 +805,7 @@ async function start() {
                     autoView: Boolean(global.autoViewStatus),
                     autoLike: Boolean(global.autoLikeStatus)
                 }
-                if (DIAGNOSTIC_LOGS) console.info(`[DIAG:STATUS] received ${JSON.stringify(diagnostic)}`)
-                if (isStatusBroadcast && (global.autoViewStatus || global.autoLikeStatus)) {
-                    if (DIAGNOSTIC_LOGS) console.info(`[DIAG:STATUS] routing-to-baileys-message-handler id=${diagnostic.id}`)
-                    socket.ws.emit('CB:message', node)
-                    return
-                }
-
-                if (typeof socket.sendMessageAck !== 'function') {
-                    console.error('[STATUS] Baileys cannot acknowledge a top-level status stanza.')
-                    return
-                }
-
-                if (DIAGNOSTIC_LOGS) console.info(`[DIAG:STATUS] acknowledge-only id=${diagnostic.id}`)
-                void socket.sendMessageAck(node).catch(error => {
-                    console.error('[STATUS] Top-level status acknowledgement failed:', error?.message || error)
-                })
+                if (DIAGNOSTIC_LOGS) console.info(`[DIAG:STATUS] native-handler-received ${JSON.stringify(diagnostic)}`)
             })
         } else {
             console.warn('[STATUS] Baileys raw status event bridge is unavailable.')
@@ -913,7 +882,15 @@ async function start() {
                 setImmediate(async () => {
                     try {
                         let m = raw
-                        if (!m?.message || m.key.remoteJid === 'status@broadcast') return
+                        if (!m?.message || !Object.keys(m.message).length) {
+                            if (DIAGNOSTIC_LOGS) console.warn(`[DIAG:DISPATCH] skipped ${JSON.stringify({
+                                reason: 'missing-message-content',
+                                upsertType: type || 'unknown',
+                                ...diagnosticMessage(raw)
+                            })}`)
+                            return
+                        }
+                        if (m.key.remoteJid === 'status@broadcast') return
                         if (DIAGNOSTIC_LOGS) console.info(`[DIAG:DISPATCH] start ${JSON.stringify(diagnosticMessage(raw))}`)
                         m = await smsg(socket, m)
                         if (m) {
