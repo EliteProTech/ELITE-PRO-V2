@@ -530,6 +530,7 @@ function isDuplicateMessage(message) {
 }
 
 function isLikelyFreshMessage(raw) {
+    if (raw?.key?.remoteJid === 'status@broadcast') return true
     const stamp = raw?.messageTimestamp
     const timestamp = Number(stamp?.toNumber?.() ?? stamp) || 0
     return !timestamp || timestamp >= BOT_START_TIME
@@ -539,7 +540,8 @@ function acceptMessage(raw) {
     if (gateResults.has(raw)) return gateResults.get(raw)
     const stamp = raw?.messageTimestamp
     const timestamp = Number(stamp?.toNumber?.() ?? stamp) || 0
-    const accepted = !(timestamp && timestamp < BOT_START_TIME) && !isDuplicateMessage(raw)
+    const isStatus = raw?.key?.remoteJid === 'status@broadcast'
+    const accepted = (isStatus || !(timestamp && timestamp < BOT_START_TIME)) && !isDuplicateMessage(raw)
     gateResults.set(raw, accepted)
     return accepted
 }
@@ -673,7 +675,7 @@ async function start() {
         const logger = pino({ level: 'silent' })
         const socket = EliteProTech = makeWASocket({
             auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) },
-            browser: Browsers.ubuntu('Chrome'),
+            browser: state.creds.registered ? Browsers.android('15') : Browsers.ubuntu('Chrome'),
             logger,
             ...(version ? { version } : {}),
             printQRInTerminal: false,
@@ -682,6 +684,15 @@ async function start() {
             cachedGroupMetadata: async (jid) => getGroupMetadata(EliteProTech, jid),
             getMessage: async (key) => socket.getStoredMessage?.(key),
         })
+        if (typeof socket.ws?.on === 'function' && typeof socket.ws?.emit === 'function') {
+            socket.ws.on('CB:status', node => {
+                if (node?.attrs?.from !== 'status@broadcast') return
+                if (!global.autoViewStatus && !global.autoLikeStatus) return
+                socket.ws.emit('CB:message', node)
+            })
+        } else {
+            console.warn('[STATUS] Baileys raw status event bridge is unavailable.')
+        }
         let socketOpened = false
 
         bind(socket)

@@ -7,14 +7,17 @@ const SETTINGS_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), '.
 const settingsKey = {
     autorecording: 'autoRecording',
     autotyping: 'autoTyping',
-    autorecordtype: 'autoRecordType'
+    autorecordtype: 'autoRecordType',
+    autopresence: 'autoRecordType'
 }
 
 const label = {
     autorecording: 'Auto-recording',
     autotyping: 'Auto-typing',
-    autorecordtype: 'Auto-record/type'
+    autorecordtype: 'Auto-record/type',
+    autopresence: 'Auto-presence (recording then typing)'
 }
+const presenceKeys = ['autoRecording', 'autoTyping', 'autoRecordType']
 
 function readSettings() {
     try {
@@ -33,15 +36,28 @@ let handler = async (m, { args, command }) => {
     }
 
     const enabled = choice === 'on' || choice === 'enable'
-    global[key] = enabled
     const settings = readSettings()
-    settings[key] = enabled
+
+    if (enabled || command === 'autopresence') {
+        for (const presenceKey of presenceKeys) {
+            const active = enabled && presenceKey === key
+            global[presenceKey] = active
+            settings[presenceKey] = active
+        }
+    } else {
+        global[key] = false
+        settings[key] = false
+    }
+
     fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2))
 
-    await m.reply(`${label[command]} is now *${enabled ? 'ON' : 'OFF'}*.`)
+    const message = command === 'autopresence'
+        ? `Auto-presence is now *${enabled ? 'ON' : 'OFF'}*${enabled ? ' (recording, then typing)' : ''}.`
+        : `${label[command]} is now *${enabled ? 'ON' : 'OFF'}*.`
+    await m.reply(message)
 }
 
-handler.command = ['autorecording', 'autotyping', 'autorecordtype']
+handler.command = ['autorecording', 'autotyping', 'autorecordtype', 'autopresence']
 handler.owner = true
 
 export default handler
