@@ -5,7 +5,7 @@
   "type": "module",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node supervisor.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^7.0.1",

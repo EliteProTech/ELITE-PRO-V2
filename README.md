@@ -50,6 +50,8 @@ DON'T FORGET TO FORK 🍴 & STAR 🌟 OUR REPO🫠
 
 Automation defaults can also be set as environment variables on your host. Boolean values accept `true`/`false` (also `1`/`0`, `yes`/`no`, or `on`/`off`). A value saved later by an owner command takes precedence on future restarts.
 
+For temporary message-flow diagnostics, set `MESSAGE_TRACE=true`. The trace records message type, filtered/accepted state, command dispatch, and duration without logging message text or full JIDs. Turn it off after collecting the needed logs.
+
 Set the chatbot mode with `.chatbot dm`, `.chatbot group`, `.chatbot all`, `.chatbot mention`, or `.chatbot off`. `dm` answers in private chats, `group` answers every group message, `all` answers in DMs and groups, and `mention` answers in groups only when the bot is mentioned or someone replies to a bot message. Quoted text is included as context.
 
 ```env
@@ -115,7 +117,7 @@ npm start
 ## FOR 24/7 ACTIVATION TERMUX/SSH/UBUNTU
 ```
 bash
-npm i -g pm2 && pm2 start index.js && pm2 save && pm2 logs
+npm i -g pm2 && pm2 start npm --name elite-pro-v2 -- start && pm2 save && pm2 logs
 Paste this after the installation
 ```
 ---

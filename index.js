@@ -2,7 +2,6 @@ import readline from 'readline'
 import fs from 'fs'
 import path from 'path'
 import http from 'http'
-import { spawn } from 'child_process'
 import pino from 'pino'
 import chalk from 'chalk'
 import { fileURLToPath, pathToFileURL } from 'url'
@@ -127,7 +126,9 @@ async function loadSessionData(raw) {
         signal: AbortSignal.timeout(20000)
     })
     if (!response.ok) {
-        throw new Error(`Session API returned HTTP ${response.status}.`)
+        const error = new Error(`Session API returned HTTP ${response.status}.`)
+        if (response.status === 400) error.code = 'SESSION_ID_INVALID'
+        throw error
     }
     return JSON.parse(await response.text(), BufferJSON.reviver)
 }
@@ -350,14 +351,37 @@ function extractCommandFromMessage(m) {
     return { body, isButtonResponse }
 }
 
+const messageTraceEnabled = ['1', 'true', 'yes', 'on'].includes(
+    String(process.env.MESSAGE_TRACE || '').trim().toLowerCase()
+)
+
+function traceMessage(stage, raw, extra = '') {
+    if (!messageTraceEnabled) return
+    const key = raw?.key || {}
+    const chat = key.remoteJidAlt || key.remoteJid || ''
+    const sender = key.participantAlt || key.participant || chat
+    const jidTail = value => String(value).split('@')[0].slice(-4) || 'none'
+    const id = String(key.id || '').slice(-8) || 'none'
+    const kind = Object.keys(raw?.message || {}).slice(0, 3).join(',') || 'no-content'
+    console.log(`[MESSAGE] ${stage} id=…${id} chat=…${jidTail(chat)} sender=…${jidTail(sender)} fromMe=${Boolean(key.fromMe)} kind=${kind}${extra ? ` ${extra}` : ''}`)
+}
+
 export default async function handleMessage(EliteProTech, m) {
+    let commandName = 'non-command'
+    const dispatchStartedAt = Date.now()
     try {
         const { body, isButtonResponse } = extractCommandFromMessage(m)
-        if (!body) return
+        if (!body) {
+            traceMessage('ignored-no-text', m)
+            return
+        }
         m.text = body
         m.isButtonResponse = isButtonResponse
 
-        if (global.botMode === 'self' && !m.isOwner && !m.fromMe) return
+        if (global.botMode === 'self' && !m.isOwner && !m.fromMe) {
+            traceMessage('ignored-self-mode', m)
+            return
+        }
 
         const notifReply = async (text, title) => {
             await sendNotification(EliteProTech, m, title, text)
@@ -400,6 +424,7 @@ export default async function handleMessage(EliteProTech, m) {
 
             const args = bodyText.trim().split(/\s+/)
             const command = args.shift().toLowerCase()
+            commandName = command
 
             const handler = plugins.get(command)
             if (!handler) return
@@ -408,7 +433,8 @@ export default async function handleMessage(EliteProTech, m) {
             if (denied) return
 
             logCommandUsage(command, '(button)')
-            return await handler(m, {
+            traceMessage('command-start', m, `command=${command}`)
+            const result = await handler(m, {
                 EliteProTech,
                 args,
                 text: args.join(' '),
@@ -416,6 +442,8 @@ export default async function handleMessage(EliteProTech, m) {
                 prefix: '',
                 notifReply
             })
+            traceMessage('command-finished', m, `command=${command} durationMs=${Date.now() - dispatchStartedAt}`)
+            return result
         }
 
         for (const handler of plugins.values()) {
@@ -424,8 +452,10 @@ export default async function handleMessage(EliteProTech, m) {
             const denied = checkAccess(handler)
             if (denied) return
             const text = m.text.replace(handler.customPrefix, '').trim()
+            commandName = handler.customPrefix.toString()
             logCommandUsage(handler.customPrefix.toString(), '(custom prefix)')
-            return await handler(m, {
+            traceMessage('command-start', m, `command=${commandName}`)
+            const result = await handler(m, {
                 EliteProTech,
                 args: text ? text.split(/\s+/) : [],
                 text,
@@ -433,6 +463,8 @@ export default async function handleMessage(EliteProTech, m) {
                 prefix: '',
                 notifReply
             })
+            traceMessage('command-finished', m, `command=${commandName} durationMs=${Date.now() - dispatchStartedAt}`)
+            return result
         }
 
         const prefix = global.prefix
@@ -441,11 +473,19 @@ export default async function handleMessage(EliteProTech, m) {
         if (!body2) return
         const args = body2.split(/\s+/)
         const command = args.shift().toLowerCase()
+        commandName = command
         const handler = plugins.get(command)
-        if (!handler) return
+        if (!handler) {
+            traceMessage('command-not-found', m, `command=${command}`)
+            return
+        }
         const denied = checkAccess(handler)
-        if (denied) return
+        if (denied) {
+            traceMessage('command-denied', m, `command=${command}`)
+            return
+        }
         logCommandUsage(command)
+        traceMessage('command-start', m, `command=${command}`)
         await handler(m, {
             EliteProTech,
             args,
@@ -454,8 +494,9 @@ export default async function handleMessage(EliteProTech, m) {
             prefix,
             notifReply
         })
+        traceMessage('command-finished', m, `command=${command} durationMs=${Date.now() - dispatchStartedAt}`)
     } catch (e) {
-        console.error(e)
+        console.error(`[COMMAND] ${commandName} failed after ${Date.now() - dispatchStartedAt}ms:`, e)
     }
 }
 
@@ -488,9 +529,9 @@ let reconnectAttempts = 0
 const processedMessageKeys = new Map()
 const MESSAGE_DEDUP_TTL = 5 * 60 * 1000
 const MESSAGE_DEDUP_LIMIT = 10_000
-const isWorker = process.argv.includes('--child')
-let supervisorWorker = null
-let supervisorStopping = false
+const isWorker = process.argv.includes('--child') || import.meta.url === pathToFileURL(process.argv[1] || '').href
+let whatsappConnectionState = 'starting'
+let startupBlocked = false
 
 async function loadRuntime() {
     if (!pluginsLoaded) {
@@ -578,6 +619,7 @@ function closeSocket(socket) {
 function disableReconnectForLogout(message = 'Device logged out. Delete the session folder, then pair the bot again.') {
     if (logoutDetected) return
     logoutDetected = true
+    whatsappConnectionState = 'logged_out'
     if (reconnectTimer) {
         clearTimeout(reconnectTimer)
         reconnectTimer = null
@@ -629,7 +671,7 @@ function restartBot(delay = 5000) {
 }
 
 async function start() {
-    if (logoutDetected) return
+    if (logoutDetected || startupBlocked) return
     if (isConnecting) return
     isConnecting = true
 
@@ -658,7 +700,9 @@ async function start() {
                 console.log(chalk.greenBright('Credentials restored from SESSION_ID'))
             } catch (err) {
                 console.error(chalk.redBright('Could not restore credentials from SESSION_ID:'), err?.message || err)
-                throw new Error('SESSION_ID restore failed; check the session API and stored credentials.')
+                const restoreError = new Error('SESSION_ID restore failed; check the session API and stored credentials.')
+                restoreError.code = err?.code
+                throw restoreError
             }
         }
 
@@ -733,16 +777,25 @@ async function start() {
             if (update?.registered === false) disableReconnectForLogout()
         })
 
-        socket.ev.on('messages.upsert', async ({ messages }) => {
+        socket.ev.on('messages.upsert', async ({ messages, type }) => {
             if (socket !== EliteProTech) return
             if (!messages?.length) return
+            if (messageTraceEnabled) console.log(`[MESSAGE] upsert type=${type || 'unknown'} count=${messages.length}`)
             for (const raw of messages) {
                 socket.rememberMessage(raw)
             }
 
             for (const raw of messages) {
-                if (!isLikelyFreshMessage(raw)) continue
-                if (!acceptMessage(raw)) continue
+                traceMessage('received', raw, `upsert=${type || 'unknown'}`)
+                if (!isLikelyFreshMessage(raw)) {
+                    traceMessage('filtered-old', raw)
+                    continue
+                }
+                if (!acceptMessage(raw)) {
+                    traceMessage('filtered-duplicate', raw)
+                    continue
+                }
+                traceMessage('accepted', raw)
                 setImmediate(async () => {
                     try {
                         let m = raw
@@ -773,6 +826,7 @@ async function start() {
             if (connection === 'open') {
                 if (socketOpened) return
                 socketOpened = true
+                whatsappConnectionState = 'connected'
                 isConnecting = false
                 if (reconnectStabilityTimer) clearTimeout(reconnectStabilityTimer)
                 reconnectStabilityTimer = setTimeout(() => {
@@ -801,6 +855,7 @@ async function start() {
 
             if (connection === 'close') {
                 socketOpened = false
+                whatsappConnectionState = 'reconnecting'
                 isConnecting = false
                 if (reconnectStabilityTimer) {
                     clearTimeout(reconnectStabilityTimer)
@@ -836,6 +891,13 @@ async function start() {
         EliteProTech = null
         closeSocket(failedSocket)
         isConnecting = false
+        if (e?.code === 'SESSION_ID_INVALID') {
+            startupBlocked = true
+            whatsappConnectionState = 'configuration_error'
+            console.error('[SESSION] SESSION_ID was rejected by the session API (HTTP 400). Correct the token and restart the process.')
+            return
+        }
+        whatsappConnectionState = 'reconnecting'
         const retryDelay = getReconnectDelay(0, e?.message || '')
         if (!logoutDetected) restartBot(retryDelay)
         console.error(`[CONNECTION] Startup failed; retrying in ${retryDelay / 1000}s:`, e?.message || e)
@@ -843,8 +905,16 @@ async function start() {
 }
 
 const server = http.createServer((req, res) => {
-    res.writeHead(200, { 'Content-Type': 'text/plain' })
-    res.end(`${global.botName || 'Bot'} is running`)
+    const ready = whatsappConnectionState === 'connected'
+    const isReadinessCheck = req.url === '/readyz'
+    const status = isReadinessCheck ? (ready ? 200 : 503) : 200
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+    res.end(JSON.stringify({
+        ok: isReadinessCheck ? ready : true,
+        process: 'running',
+        whatsapp: whatsappConnectionState,
+        uptimeSeconds: Math.floor(process.uptime())
+    }))
 })
 
 const PORT = process.env.PORT || 3000
@@ -894,11 +964,6 @@ export function requestRestart() {
 const isLoggedOutDisconnect = statusCode => Number(statusCode) === Number(DisconnectReason.loggedOut)
 
 const shutdown = async () => {
-    if (!isWorker) {
-        supervisorStopping = true
-        supervisorWorker?.kill('SIGTERM')
-        process.exit(0)
-    }
     try {
         if (healthServerRetryTimer) clearTimeout(healthServerRetryTimer)
         if (reconnectTimer) clearTimeout(reconnectTimer)
@@ -914,18 +979,13 @@ function exitAfterFatalError(label, error) {
     if (fatalErrorInProgress) return
     fatalErrorInProgress = true
     console.error(`[${label}] Fatal process error; exiting so the supervisor can restart safely:`, error)
-    if (!isWorker) {
-        supervisorStopping = true
-        try { supervisorWorker?.kill('SIGTERM') } catch {}
-    } else {
-        try {
-            if (healthServerRetryTimer) clearTimeout(healthServerRetryTimer)
-            if (reconnectTimer) clearTimeout(reconnectTimer)
-            if (reconnectStabilityTimer) clearTimeout(reconnectStabilityTimer)
-            EliteProTech?.ev.removeAllListeners()
-            EliteProTech?.ws?.close?.()
-        } catch {}
-    }
+    try {
+        if (healthServerRetryTimer) clearTimeout(healthServerRetryTimer)
+        if (reconnectTimer) clearTimeout(reconnectTimer)
+        if (reconnectStabilityTimer) clearTimeout(reconnectStabilityTimer)
+        EliteProTech?.ev.removeAllListeners()
+        EliteProTech?.ws?.close?.()
+    } catch {}
     process.exit(1)
 }
 
@@ -934,30 +994,6 @@ process.on('uncaughtException', error => exitAfterFatalError('UNCAUGHT', error))
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)
 
-let supervisorDelay = 500
-const SUPERVISOR_STABLE_MS = 5 * 60 * 1000
-
-function startSupervisor() {
-    if (supervisorStopping) return
-    const startedAt = Date.now()
-    supervisorWorker = spawn(process.execPath, [process.argv[1], '--child'], {
-        stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
-        env: process.env
-    })
-
-    supervisorWorker.on('message', message => {
-        if (message === 'restart') supervisorWorker?.kill('SIGTERM')
-    })
-
-    supervisorWorker.on('exit', () => {
-        supervisorWorker = null
-        if (supervisorStopping) return
-        supervisorDelay = Date.now() - startedAt > SUPERVISOR_STABLE_MS ? 500 : Math.min(supervisorDelay * 2, 60000)
-        setTimeout(startSupervisor, supervisorDelay)
-    })
-}
-
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-    if (isWorker) start()
-    else startSupervisor()
+    start()
 }
