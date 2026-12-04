@@ -7,6 +7,7 @@ import chalk from 'chalk'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { useMultiFileAuthState, makeCacheableSignalKeyStore, BufferJSON, DisconnectReason, Browsers, fetchLatestBaileysVersion } from '@whiskeysockets/baileys'
 import { smsg, makeWASocket, bind, sendNotification, getGroupMetadata } from './lib/myfunc.js'
+import { readDatabaseJson } from './lib/persistence.js'
 import { suppressSignalLogs } from './lib/filter.js'
 import './config.js'
 
@@ -17,7 +18,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const pluginDir = path.join(__dirname, 'plugins')
 const eventDir = path.join(__dirname, 'lib', 'events')
 
-const settingsPath = path.join(__dirname, 'database', 'settings.json')
 export const NEWSLETTER_IDS = ['120363287352245413@newsletter']
 const environmentSettings = global.settingsDefaults || {}
 const chatbotModes = new Set(['off', 'dm', 'group', 'all', 'mention'])
@@ -37,8 +37,9 @@ const defaultSettings = {
     autoTyping: environmentSettings.autoTyping ?? false,
     autoRecordType: environmentSettings.autoRecordType ?? false
 }
-try {
-    const saved = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'))
+{
+    const savedValue = readDatabaseJson('settings.json', {})
+    const saved = savedValue && typeof savedValue === 'object' && !Array.isArray(savedValue) ? savedValue : {}
     global.prefix = typeof saved.prefix === 'string' ? saved.prefix : defaultSettings.prefix
     global.botMode = saved.mode === 'public' ? 'public' : defaultSettings.mode
     global.chatbotMode = chatbotModes.has(saved.chatbotMode)
@@ -61,23 +62,6 @@ try {
     global.autoRecording = typeof saved.autoRecording === 'boolean' ? saved.autoRecording : defaultSettings.autoRecording
     global.autoTyping = typeof saved.autoTyping === 'boolean' ? saved.autoTyping : defaultSettings.autoTyping
     global.autoRecordType = typeof saved.autoRecordType === 'boolean' ? saved.autoRecordType : defaultSettings.autoRecordType
-} catch {
-    Object.assign(global, {
-        prefix: defaultSettings.prefix,
-        botMode: defaultSettings.mode,
-        chatbotMode: defaultSettings.chatbotMode,
-        autoViewStatus: defaultSettings.autoViewStatus,
-        autoLikeStatus: defaultSettings.autoLikeStatus,
-        autoLikeStatusEmojis: defaultSettings.autoLikeStatusEmojis,
-        autoReact: defaultSettings.autoReact,
-        autoReactEmojis: defaultSettings.autoReactEmojis,
-        antiDelete: defaultSettings.antiDelete,
-        antiDeleteMode: defaultSettings.antiDeleteMode,
-        autoRead: defaultSettings.autoRead,
-        autoRecording: defaultSettings.autoRecording,
-        autoTyping: defaultSettings.autoTyping,
-        autoRecordType: defaultSettings.autoRecordType
-    })
 }
 
 export const plugins = new Map()
@@ -268,7 +252,7 @@ export function wireEventDispatchers(EliteProTech) {
         wiredEventNames.add(name)
         EliteProTech.ev.on(name, async (data) => {
             if (name === 'messages.upsert') {
-                const messages = (data.messages || []).filter(acceptMessage)
+                const messages = (data.messages || []).filter(raw => hasMessageContent(raw) && acceptMessage(raw))
                 if (!messages.length) return
                 data = { ...data, messages }
             }
@@ -577,8 +561,15 @@ function isLikelyFreshMessage(raw) {
     return !timestamp || timestamp >= BOT_START_TIME
 }
 
+function hasMessageContent(raw) {
+    const message = raw?.message
+    return Boolean(message && typeof message === 'object' &&
+        Object.keys(message).some(key => key !== 'messageContextInfo'))
+}
+
 function acceptMessage(raw) {
     if (gateResults.has(raw)) return gateResults.get(raw)
+    if (!hasMessageContent(raw)) return false
     const stamp = raw?.messageTimestamp
     const timestamp = Number(stamp?.toNumber?.() ?? stamp) || 0
     const isStatus = raw?.key?.remoteJid === 'status@broadcast'
@@ -733,6 +724,7 @@ async function start() {
         let socketOpened = false
 
         bind(socket)
+        wireEventDispatchers(socket)
 
         if (!state.creds.registered) {
             console.log('Enter your number, for example: 234xxxxxxxxxx')
@@ -782,6 +774,10 @@ async function start() {
             if (!messages?.length) return
             if (messageTraceEnabled) console.log(`[MESSAGE] upsert type=${type || 'unknown'} count=${messages.length}`)
             for (const raw of messages) {
+                if (!hasMessageContent(raw)) {
+                    traceMessage('ignored-no-content', raw, `upsert=${type || 'unknown'}`)
+                    continue
+                }
                 socket.rememberMessage(raw)
             }
 
@@ -799,7 +795,7 @@ async function start() {
                 setImmediate(async () => {
                     try {
                         let m = raw
-                        if (!m?.message || m.key.remoteJid === 'status@broadcast') return
+                        if (!hasMessageContent(m) || m.key.remoteJid === 'status@broadcast') return
                         m = await smsg(socket, m)
                         if (m) {
                             await handleMessage(socket, m)
@@ -837,7 +833,6 @@ async function start() {
                     clearTimeout(reconnectTimer)
                     reconnectTimer = null
                 }
-                wireEventDispatchers(socket)
                 await followConfiguredNewsletters(socket)
                 console.log(chalk.greenBright(`[CONNECTION] Connected as ${socket.decodeJid(socket.user.id)}`))
                 if (!connectionAnnounced) {

@@ -1,18 +1,10 @@
-import fs from 'fs'
-import path from 'path'
-import { fileURLToPath } from 'url'
-
-const SETTINGS_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'database', 'settings.json')
+import { readDatabaseJson, writeDatabaseJson } from '../../lib/persistence.js'
 
 const saveSettings = () => {
-    let settings = {}
-    try {
-        settings = JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf8'))
-    } catch {}
-
+    const settings = readDatabaseJson('settings.json', {})
     settings.antiDelete = global.antiDelete === true
     settings.antiDeleteMode = global.antiDeleteMode === 'chat' ? 'chat' : 'dm'
-    fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2))
+    writeDatabaseJson('settings.json', settings)
 }
 
 let handler = async (m, { args }) => {

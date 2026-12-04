@@ -67,7 +67,9 @@ AUTO_TYPING=false
 AUTO_RECORD_TYPE=false
 ```
 
-Leave a variable unset to use its built-in default. To return a setting to its environment default after a command has saved it, remove that setting's key from `database/settings.json`.
+Leave a variable unset to use its built-in default. To return a setting to its environment default after a command has saved it, remove that setting's key from `settings.json` in the active data directory.
+
+Bot settings, added owners, group settings, anti-call settings, and saved bank details use JSON files under `database/` by default. Set `BOT_DATA_DIR` to a persistent mounted directory on hosts that support persistent storage to keep these files across process or deployment restarts. Ephemeral hosts do not preserve local files across dyno replacement, so use the host's durable database or storage service when state must survive that event.
 
 ---
 

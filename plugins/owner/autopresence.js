@@ -1,8 +1,4 @@
-import fs from 'fs'
-import path from 'path'
-import { fileURLToPath } from 'url'
-
-const SETTINGS_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'database', 'settings.json')
+import { readDatabaseJson, writeDatabaseJson } from '../../lib/persistence.js'
 
 const settingsKey = {
     autorecording: 'autoRecording',
@@ -19,14 +15,6 @@ const label = {
 }
 const presenceKeys = ['autoRecording', 'autoTyping', 'autoRecordType']
 
-function readSettings() {
-    try {
-        return JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf-8'))
-    } catch {
-        return {}
-    }
-}
-
 let handler = async (m, { args, command }) => {
     const choice = args[0]?.toLowerCase()
     const key = settingsKey[command]
@@ -36,7 +24,7 @@ let handler = async (m, { args, command }) => {
     }
 
     const enabled = choice === 'on' || choice === 'enable'
-    const settings = readSettings()
+    const settings = readDatabaseJson('settings.json', {})
 
     if (enabled || command === 'autopresence') {
         for (const presenceKey of presenceKeys) {
@@ -49,7 +37,7 @@ let handler = async (m, { args, command }) => {
         settings[key] = false
     }
 
-    fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2))
+    writeDatabaseJson('settings.json', settings)
 
     const message = command === 'autopresence'
         ? `Auto-presence is now *${enabled ? 'ON' : 'OFF'}*${enabled ? ' (recording, then typing)' : ''}.`

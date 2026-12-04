@@ -1,20 +1,4 @@
-import fs from 'fs'
-import path from 'path'
-import { fileURLToPath } from 'url'
-
-const SETTINGS_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'database', 'settings.json')
-
-function readSettings() {
-    try {
-        return JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf-8'))
-    } catch {
-        return {}
-    }
-}
-
-function writeSettings(data) {
-    fs.writeFileSync(SETTINGS_PATH, JSON.stringify(data, null, 2))
-}
+import { readDatabaseJson, writeDatabaseJson } from '../../lib/persistence.js'
 
 let handler = async (m, { args }) => {
     const choice = args[0]?.toLowerCase()
@@ -25,9 +9,9 @@ let handler = async (m, { args }) => {
         if (!emojis.length) return await m.reply(`Usage: ${global.prefix || ''}autolike emoji 🥰,😍`)
 
         global.autoLikeStatusEmojis = emojis
-        const settings = readSettings()
+        const settings = readDatabaseJson('settings.json', {})
         settings.autoLikeStatusEmojis = emojis
-        writeSettings(settings)
+        writeDatabaseJson('settings.json', settings)
         return await m.reply(`Auto-like reactions set to: ${emojis.join(' ')}`)
     }
 
@@ -42,10 +26,10 @@ let handler = async (m, { args }) => {
     global.autoLikeStatus = next
     global.autoLikeStatusEmojis = emojis
 
-    const settings = readSettings()
+    const settings = readDatabaseJson('settings.json', {})
     settings.autoLikeStatus = next
     settings.autoLikeStatusEmojis = emojis
-    writeSettings(settings)
+    writeDatabaseJson('settings.json', settings)
 
     await m.reply(`Auto-like status is now *${next ? 'ON' : 'OFF'}*.\nReactions: ${emojis.join(' ')}`)
 }

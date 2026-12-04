@@ -1,19 +1,5 @@
-import fs from 'fs'
-import path from 'path'
 import { getGroupMetadata, refreshOwnerCache } from '../../lib/myfunc.js'
-
-const OWNER_DB_PATH = path.join(process.cwd(), 'database', 'owner.json')
-
-function readOwners() {
-    try {
-        return JSON.parse(fs.readFileSync(OWNER_DB_PATH, 'utf-8'))
-    } catch {
-        return []
-    }
-}
-function writeOwners(owners) {
-    fs.writeFileSync(OWNER_DB_PATH, JSON.stringify(owners, null, 2))
-}
+import { readOwnerList, writeOwnerList } from '../../lib/persistence.js'
 async function extractOwner(m, EliteProTech, args) {
     const originalJid = m.mentionedJid?.[0] || m.quoted?.sender
     if (!originalJid) {
@@ -48,11 +34,11 @@ let handler = async (m, { EliteProTech, args }) => {
     if (id === botNumber) {
         return await m.reply('That number is already the primary owner.')
     }
-    const owners = readOwners()
+    const owners = readOwnerList()
     if (owners.includes(id)) {
         return await m.reply(`${id} is already an owner.`)
     }
-    writeOwners([...new Set([...owners, id])])
+    writeOwnerList([...new Set([...owners, id])])
     refreshOwnerCache()
 
     await m.reply(`Added ${id} as an owner.`)

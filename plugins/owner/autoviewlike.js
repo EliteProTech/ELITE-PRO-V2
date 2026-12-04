@@ -1,16 +1,4 @@
-import fs from 'fs'
-import path from 'path'
-import { fileURLToPath } from 'url'
-
-const SETTINGS_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'database', 'settings.json')
-
-function readSettings() {
-    try {
-        return JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf-8'))
-    } catch {
-        return {}
-    }
-}
+import { readDatabaseJson, writeDatabaseJson } from '../../lib/persistence.js'
 
 let handler = async (m, { args }) => {
     const choice = args[0]?.toLowerCase()
@@ -23,10 +11,10 @@ let handler = async (m, { args }) => {
     global.autoViewStatus = enabled
     global.autoLikeStatus = enabled
 
-    const settings = readSettings()
+    const settings = readDatabaseJson('settings.json', {})
     settings.autoViewStatus = enabled
     settings.autoLikeStatus = enabled
-    fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2))
+    writeDatabaseJson('settings.json', settings)
 
     await m.reply(`Auto-view and auto-like status are now *${enabled ? 'ON' : 'OFF'}*.`)
 }

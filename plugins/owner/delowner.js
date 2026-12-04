@@ -1,20 +1,5 @@
-import fs from 'fs'
-import path from 'path'
 import { getGroupMetadata, refreshOwnerCache } from '../../lib/myfunc.js'
-
-const OWNER_DB_PATH = path.join(process.cwd(), 'database', 'owner.json')
-
-function readOwners() {
-    try {
-        return JSON.parse(fs.readFileSync(OWNER_DB_PATH, 'utf-8'))
-    } catch {
-        return []
-    }
-}
-
-function writeOwners(owners) {
-    fs.writeFileSync(OWNER_DB_PATH, JSON.stringify(owners, null, 2))
-}
+import { readOwnerList, writeOwnerList } from '../../lib/persistence.js'
 
 async function extractOwner(m, EliteProTech, args) {
     let jid = m.mentionedJid?.[0] || m.quoted?.sender
@@ -41,11 +26,11 @@ let handler = async (m, { EliteProTech, args }) => {
     if (ownerId === botNumber) {
         return await m.reply('The primary owner (this bot\'s own number) can\'t be removed this way.')
     }
-    const owners = readOwners()
+    const owners = readOwnerList()
     if (!owners.includes(ownerId)) {
         return await m.reply(`${ownerId} is not in the owner list.`)
     }
-    writeOwners(owners.filter(id => id !== ownerId))
+    writeOwnerList(owners.filter(id => id !== ownerId))
     refreshOwnerCache()
 
     await m.reply(`Removed ${ownerId} from owners.`)

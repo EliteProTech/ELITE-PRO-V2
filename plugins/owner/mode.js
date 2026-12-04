@@ -1,19 +1,4 @@
-import fs from 'fs'
-import path from 'path'
-
-const SETTINGS_PATH = path.join(process.cwd(), 'database', 'settings.json')
-
-function readSettings() {
-    try {
-        return JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf-8'))
-    } catch {
-        return {}
-    }
-}
-
-function writeSettings(data) {
-    fs.writeFileSync(SETTINGS_PATH, JSON.stringify(data, null, 2))
-}
+import { readDatabaseJson, writeDatabaseJson } from '../../lib/persistence.js'
 
 let handler = async (m, { args }) => {
     const choice = args[0]?.toLowerCase()
@@ -28,9 +13,9 @@ let handler = async (m, { args }) => {
 
     global.botMode = choice
 
-    const settings = readSettings()
+    const settings = readDatabaseJson('settings.json', {})
     settings.mode = choice
-    writeSettings(settings)
+    writeDatabaseJson('settings.json', settings)
 
     await m.reply(`Bot mode set to *${choice}*.${choice === 'self' ? ' Only the owner can use commands now.' : ' Anyone can use commands now.'}`)
 }

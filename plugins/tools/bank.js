@@ -1,22 +1,12 @@
-import fs from 'fs'
-import path from 'path'
-import { fileURLToPath } from 'url'
-
-const pluginDirectory = path.dirname(fileURLToPath(import.meta.url))
-const databasePath = path.resolve(pluginDirectory, '../../database/banks.json')
+import { readDatabaseJson, writeDatabaseJson } from '../../lib/persistence.js'
 
 const loadBanks = () => {
-    try {
-        const data = JSON.parse(fs.readFileSync(databasePath, 'utf8'))
-        return data && typeof data === 'object' ? data : {}
-    } catch {
-        return {}
-    }
+    const data = readDatabaseJson('banks.json', {})
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : {}
 }
 
 const saveBanks = banks => {
-    fs.mkdirSync(path.dirname(databasePath), { recursive: true })
-    fs.writeFileSync(databasePath, JSON.stringify(banks, null, 2))
+    writeDatabaseJson('banks.json', banks)
 }
 
 const quotedText = quoted => String(

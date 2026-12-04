@@ -1,18 +1,7 @@
-import fs from 'fs'
-import path from 'path'
-
-const OWNER_DB_PATH = path.join(process.cwd(), 'database', 'owner.json')
-
-function readOwners() {
-    try {
-        return JSON.parse(fs.readFileSync(OWNER_DB_PATH, 'utf-8'))
-    } catch {
-        return []
-    }
-}
+import { readOwnerList } from '../../lib/persistence.js'
 
 let handler = async (m, { EliteProTech }) => {
-    const owners = readOwners()
+    const owners = readOwnerList()
     const botNumber = EliteProTech.decodeJid(EliteProTech.user.id).split('@')[0]
 
     let text = `*Owner List*\n\n`
