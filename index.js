@@ -347,7 +347,11 @@ function traceMessage(stage, raw, extra = '') {
     const jidTail = value => String(value).split('@')[0].slice(-4) || 'none'
     const id = String(key.id || '').slice(-8) || 'none'
     const kind = Object.keys(raw?.message || {}).slice(0, 3).join(',') || 'no-content'
-    console.log(`[MESSAGE] ${stage} id=…${id} chat=…${jidTail(chat)} sender=…${jidTail(sender)} fromMe=${Boolean(key.fromMe)} kind=${kind}${extra ? ` ${extra}` : ''}`)
+    const stamp = Number(raw?.messageTimestamp?.toNumber?.() ?? raw?.messageTimestamp) || 0
+    const diagnostics = kind === 'no-content'
+        ? ` stubType=${raw?.messageStubType ?? 'none'} stubParams=${raw?.messageStubParameters?.length || 0}${stamp ? ` ageMs=${Math.max(0, Date.now() - stamp * 1000)}` : ''}`
+        : ''
+    console.log(`[MESSAGE] ${stage} id=…${id} chat=…${jidTail(chat)} sender=…${jidTail(sender)} fromMe=${Boolean(key.fromMe)} kind=${kind}${diagnostics}${extra ? ` ${extra}` : ''}`)
 }
 
 export default async function handleMessage(EliteProTech, m) {
