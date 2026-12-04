@@ -335,39 +335,16 @@ function extractCommandFromMessage(m) {
     return { body, isButtonResponse }
 }
 
-const messageTraceEnabled = ['1', 'true', 'yes', 'on'].includes(
-    String(process.env.MESSAGE_TRACE || '').trim().toLowerCase()
-)
-
-function traceMessage(stage, raw, extra = '') {
-    if (!messageTraceEnabled) return
-    const key = raw?.key || {}
-    const chat = key.remoteJidAlt || key.remoteJid || ''
-    const sender = key.participantAlt || key.participant || chat
-    const jidTail = value => String(value).split('@')[0].slice(-4) || 'none'
-    const id = String(key.id || '').slice(-8) || 'none'
-    const kind = Object.keys(raw?.message || {}).slice(0, 3).join(',') || 'no-content'
-    const stamp = Number(raw?.messageTimestamp?.toNumber?.() ?? raw?.messageTimestamp) || 0
-    const diagnostics = kind === 'no-content'
-        ? ` stubType=${raw?.messageStubType ?? 'none'} stubParams=${raw?.messageStubParameters?.length || 0}${stamp ? ` ageMs=${Math.max(0, Date.now() - stamp * 1000)}` : ''}`
-        : ''
-    console.log(`[MESSAGE] ${stage} id=…${id} chat=…${jidTail(chat)} sender=…${jidTail(sender)} fromMe=${Boolean(key.fromMe)} kind=${kind}${diagnostics}${extra ? ` ${extra}` : ''}`)
-}
-
 export default async function handleMessage(EliteProTech, m) {
     let commandName = 'non-command'
     const dispatchStartedAt = Date.now()
     try {
         const { body, isButtonResponse } = extractCommandFromMessage(m)
-        if (!body) {
-            traceMessage('ignored-no-text', m)
-            return
-        }
+        if (!body) return
         m.text = body
         m.isButtonResponse = isButtonResponse
 
         if (global.botMode === 'self' && !m.isOwner && !m.fromMe) {
-            traceMessage('ignored-self-mode', m)
             return
         }
 
@@ -421,7 +398,6 @@ export default async function handleMessage(EliteProTech, m) {
             if (denied) return
 
             logCommandUsage(command, '(button)')
-            traceMessage('command-start', m, `command=${command}`)
             const result = await handler(m, {
                 EliteProTech,
                 args,
@@ -430,7 +406,6 @@ export default async function handleMessage(EliteProTech, m) {
                 prefix: '',
                 notifReply
             })
-            traceMessage('command-finished', m, `command=${command} durationMs=${Date.now() - dispatchStartedAt}`)
             return result
         }
 
@@ -442,7 +417,6 @@ export default async function handleMessage(EliteProTech, m) {
             const text = m.text.replace(handler.customPrefix, '').trim()
             commandName = handler.customPrefix.toString()
             logCommandUsage(handler.customPrefix.toString(), '(custom prefix)')
-            traceMessage('command-start', m, `command=${commandName}`)
             const result = await handler(m, {
                 EliteProTech,
                 args: text ? text.split(/\s+/) : [],
@@ -451,7 +425,6 @@ export default async function handleMessage(EliteProTech, m) {
                 prefix: '',
                 notifReply
             })
-            traceMessage('command-finished', m, `command=${commandName} durationMs=${Date.now() - dispatchStartedAt}`)
             return result
         }
 
@@ -463,17 +436,10 @@ export default async function handleMessage(EliteProTech, m) {
         const command = args.shift().toLowerCase()
         commandName = command
         const handler = plugins.get(command)
-        if (!handler) {
-            traceMessage('command-not-found', m, `command=${command}`)
-            return
-        }
+        if (!handler) return
         const denied = checkAccess(handler)
-        if (denied) {
-            traceMessage('command-denied', m, `command=${command}`)
-            return
-        }
+        if (denied) return
         logCommandUsage(command)
-        traceMessage('command-start', m, `command=${command}`)
         await handler(m, {
             EliteProTech,
             args,
@@ -482,7 +448,6 @@ export default async function handleMessage(EliteProTech, m) {
             prefix,
             notifReply
         })
-        traceMessage('command-finished', m, `command=${command} durationMs=${Date.now() - dispatchStartedAt}`)
     } catch (e) {
         console.error(`[COMMAND] ${commandName} failed after ${Date.now() - dispatchStartedAt}ms:`, e)
     }
@@ -686,12 +651,27 @@ async function start() {
             try {
                 const sessionData = await loadSessionData(global.session)
                 const sessionCreds = sessionData?.creds || sessionData
-                if (!sessionCreds || typeof sessionCreds !== 'object' || Array.isArray(sessionCreds)) {
+                if (
+                    !sessionCreds ||
+                    typeof sessionCreds !== 'object' ||
+                    Array.isArray(sessionCreds) ||
+                    sessionCreds.registered !== true ||
+                    !sessionCreds.noiseKey ||
+                    !sessionCreds.signedIdentityKey
+                ) {
                     throw new Error('SESSION_ID does not contain valid credentials.')
                 }
                 if (sessionData?.creds && sessionData?.keys) sessionBundle = sessionData
                 fs.mkdirSync(path.dirname(credsPath), { recursive: true })
-                fs.writeFileSync(credsPath, JSON.stringify(sessionCreds, BufferJSON.replacer, 2))
+                const temporaryCredsPath = `${credsPath}.${process.pid}.tmp`
+                try {
+                    fs.writeFileSync(temporaryCredsPath, JSON.stringify(sessionCreds, BufferJSON.replacer), { flag: 'w' })
+                    fs.renameSync(temporaryCredsPath, credsPath)
+                } finally {
+                    try {
+                        if (fs.existsSync(temporaryCredsPath)) fs.unlinkSync(temporaryCredsPath)
+                    } catch {}
+                }
                 console.log(chalk.greenBright('Credentials restored from SESSION_ID'))
             } catch (err) {
                 console.error(chalk.redBright('Could not restore credentials from SESSION_ID:'), err?.message || err)
@@ -773,30 +753,18 @@ async function start() {
             if (update?.registered === false) disableReconnectForLogout()
         })
 
-        socket.ev.on('messages.upsert', async ({ messages, type }) => {
+        socket.ev.on('messages.upsert', async ({ messages }) => {
             if (socket !== EliteProTech) return
             if (!messages?.length) return
-            if (messageTraceEnabled) console.log(`[MESSAGE] upsert type=${type || 'unknown'} count=${messages.length}`)
             for (const raw of messages) {
-                if (!hasMessageContent(raw)) {
-                    traceMessage('ignored-no-content', raw, `upsert=${type || 'unknown'}`)
-                    continue
-                }
+                if (!hasMessageContent(raw)) continue
                 socket.rememberMessage(raw)
             }
 
             for (const raw of messages) {
                 if (!hasMessageContent(raw)) continue
-                traceMessage('received', raw, `upsert=${type || 'unknown'}`)
-                if (!isLikelyFreshMessage(raw)) {
-                    traceMessage('filtered-old', raw)
-                    continue
-                }
-                if (!acceptMessage(raw)) {
-                    traceMessage('filtered-duplicate', raw)
-                    continue
-                }
-                traceMessage('accepted', raw)
+                if (!isLikelyFreshMessage(raw)) continue
+                if (!acceptMessage(raw)) continue
                 setImmediate(async () => {
                     try {
                         let m = raw
