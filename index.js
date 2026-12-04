@@ -782,6 +782,7 @@ async function start() {
             }
 
             for (const raw of messages) {
+                if (!hasMessageContent(raw)) continue
                 traceMessage('received', raw, `upsert=${type || 'unknown'}`)
                 if (!isLikelyFreshMessage(raw)) {
                     traceMessage('filtered-old', raw)
