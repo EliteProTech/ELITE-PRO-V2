@@ -14,6 +14,14 @@ import './config.js'
 suppressSignalLogs()
 
 const SESSION_API_URL = 'https://session.eliteprotech.site/api/session/retrieve'
+const botTraceEnabled = ['1', 'true', 'yes', 'on'].includes(String(process.env.BOT_TRACE || '').trim().toLowerCase())
+const traceBot = (event, details = {}) => {
+    if (botTraceEnabled) console.log(`[TRACE] ${event} ${JSON.stringify(details)}`)
+}
+const traceJid = value => {
+    const jid = String(value || '')
+    return jid ? `…${jid.split('@')[0].slice(-4)}@${jid.split('@')[1] || 'unknown'}` : 'unknown'
+}
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const pluginDir = path.join(__dirname, 'plugins')
 const eventDir = path.join(__dirname, 'lib', 'events')
@@ -253,15 +261,19 @@ export function wireEventDispatchers(EliteProTech) {
         EliteProTech.ev.on(name, async (data) => {
             if (name === 'messages.upsert') {
                 const messages = (data.messages || []).filter(raw => hasMessageContent(raw) && acceptMessage(raw))
+            traceBot('event-upsert-filter', { event: name, received: data.messages?.length || 0, accepted: messages.length })
                 if (!messages.length) return
                 data = { ...data, messages }
             }
             for (const handler of eventHandlers.values()) {
                 if (!handlerEventNames(handler).includes(name)) continue
+                const startedAt = Date.now()
                 try {
                     await handler(EliteProTech, data)
+                    traceBot('event-handler-complete', { event: name, handler: handler.name || 'anonymous', durationMs: Date.now() - startedAt })
                 } catch (e) {
                     console.error(`[EVENT] Error in handler for ${name}:`, e)
+                    traceBot('event-handler-failed', { event: name, handler: handler.name || 'anonymous', durationMs: Date.now() - startedAt })
                 }
             }
         })
@@ -398,6 +410,8 @@ export default async function handleMessage(EliteProTech, m) {
             if (denied) return
 
             logCommandUsage(command, '(button)')
+            traceBot('command-start', { command, chat: traceJid(m.chat), sender: traceJid(m.sender) })
+            const commandStartedAt = Date.now()
             const result = await handler(m, {
                 EliteProTech,
                 args,
@@ -406,6 +420,7 @@ export default async function handleMessage(EliteProTech, m) {
                 prefix: '',
                 notifReply
             })
+            traceBot('command-complete', { command, durationMs: Date.now() - commandStartedAt })
             return result
         }
 
@@ -417,6 +432,8 @@ export default async function handleMessage(EliteProTech, m) {
             const text = m.text.replace(handler.customPrefix, '').trim()
             commandName = handler.customPrefix.toString()
             logCommandUsage(handler.customPrefix.toString(), '(custom prefix)')
+            traceBot('custom-command-start', { chat: traceJid(m.chat), sender: traceJid(m.sender) })
+            const commandStartedAt = Date.now()
             const result = await handler(m, {
                 EliteProTech,
                 args: text ? text.split(/\s+/) : [],
@@ -425,6 +442,7 @@ export default async function handleMessage(EliteProTech, m) {
                 prefix: '',
                 notifReply
             })
+            traceBot('custom-command-complete', { durationMs: Date.now() - commandStartedAt })
             return result
         }
 
@@ -440,6 +458,8 @@ export default async function handleMessage(EliteProTech, m) {
         const denied = checkAccess(handler)
         if (denied) return
         logCommandUsage(command)
+        traceBot('command-start', { command, chat: traceJid(m.chat), sender: traceJid(m.sender) })
+        const commandStartedAt = Date.now()
         await handler(m, {
             EliteProTech,
             args,
@@ -448,8 +468,10 @@ export default async function handleMessage(EliteProTech, m) {
             prefix,
             notifReply
         })
+        traceBot('command-complete', { command, durationMs: Date.now() - commandStartedAt })
     } catch (e) {
         console.error(`[COMMAND] ${commandName} failed after ${Date.now() - dispatchStartedAt}ms:`, e)
+        traceBot('command-failed', { command: commandName, durationMs: Date.now() - dispatchStartedAt })
     }
 }
 
@@ -753,28 +775,44 @@ async function start() {
             if (update?.registered === false) disableReconnectForLogout()
         })
 
-        socket.ev.on('messages.upsert', async ({ messages }) => {
+        socket.ev.on('messages.upsert', async ({ messages, type }) => {
             if (socket !== EliteProTech) return
             if (!messages?.length) return
+            traceBot('messages-upsert', { type: type || 'unknown', count: messages.length })
             for (const raw of messages) {
                 if (!hasMessageContent(raw)) continue
                 socket.rememberMessage(raw)
             }
 
             for (const raw of messages) {
-                if (!hasMessageContent(raw)) continue
-                if (!isLikelyFreshMessage(raw)) continue
-                if (!acceptMessage(raw)) continue
+                const contentKeys = Object.keys(raw?.message || {}).filter(key => key !== 'messageContextInfo')
+                const eventContext = { chat: traceJid(raw?.key?.remoteJid), sender: traceJid(raw?.key?.participant || raw?.key?.remoteJid), messageKind: contentKeys.slice(0, 4).join(',') || 'none' }
+                if (!hasMessageContent(raw)) {
+                    traceBot('message-skipped', { ...eventContext, reason: 'no-content' })
+                    continue
+                }
+                if (!isLikelyFreshMessage(raw)) {
+                    traceBot('message-skipped', { ...eventContext, reason: 'older-than-process-start' })
+                    continue
+                }
+                if (!acceptMessage(raw)) {
+                    traceBot('message-skipped', { ...eventContext, reason: 'duplicate' })
+                    continue
+                }
+                traceBot('message-accepted', eventContext)
                 setImmediate(async () => {
+                    const processingStartedAt = Date.now()
                     try {
                         let m = raw
                         if (!hasMessageContent(m) || m.key.remoteJid === 'status@broadcast') return
                         m = await smsg(socket, m)
                         if (m) {
+                            traceBot('message-parsed', { ...eventContext, isGroup: Boolean(m.isGroup), isOwner: Boolean(m.isOwner), parseDurationMs: Date.now() - processingStartedAt })
                             await handleMessage(socket, m)
                         }
                     } catch (e) {
                         console.error('[MESSAGE] Failed to process message:', e)
+                        traceBot('message-processing-failed', { ...eventContext, durationMs: Date.now() - processingStartedAt })
                     }
                 })
             }
@@ -808,6 +846,7 @@ async function start() {
                 }
                 await followConfiguredNewsletters(socket)
                 console.log(chalk.greenBright(`[CONNECTION] Connected as ${socket.decodeJid(socket.user.id)}`))
+                traceBot('connection-open', { reconnectAttempts })
                 if (!connectionAnnounced) {
                     connectionAnnounced = true
                     try {
@@ -843,6 +882,7 @@ async function start() {
                 const reason = errorMessage.replace(/\s+/g, ' ').trim().slice(0, 120)
                 const code = statusCode || 'unknown'
                 const detail = reason ? `: ${reason}` : ''
+                traceBot('connection-close', { statusCode: code, message: reason.slice(0, 120), reconnectInMs: delay })
                 closeSocket(socket)
                 if (EliteProTech === socket) EliteProTech = null
 
