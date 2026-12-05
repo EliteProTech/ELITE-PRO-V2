@@ -45,16 +45,15 @@ DON'T FORGET TO FORK 🍴 & STAR 🌟 OUR REPO🫠
 
 
 ## DEPLOYMENT METHODS
-- Add your session ID to SESSION_ID in the .env or config.js file.
-- Edit the .env file according to your preferences.
+- Set `SESSION_ID` in your host's environment variables or in a local `.env` file. The bot retrieves the credentials from `https://session.eliteprotech.site` when it starts.
+- Set optional automation defaults in the host environment or `.env` file.
 
-Automation defaults can also be set as environment variables on your host. Boolean values accept `true`/`false` (also `1`/`0`, `yes`/`no`, or `on`/`off`). A value saved later by an owner command takes precedence on future restarts.
+Boolean settings accept `true`/`false`, `1`/`0`, `yes`/`no`, and `on`/`off`. Values saved later by owner commands take precedence over environment defaults after restart.
 
-For temporary message-flow diagnostics, set `MESSAGE_TRACE=true`. The trace records message type, filtered/accepted state, command dispatch, and duration without logging message text or full JIDs. Turn it off after collecting the needed logs.
-
-Set the chatbot mode with `.chatbot dm`, `.chatbot group`, `.chatbot all`, `.chatbot mention`, or `.chatbot off`. `dm` answers in private chats, `group` answers every group message, `all` answers in DMs and groups, and `mention` answers in groups only when the bot is mentioned or someone replies to a bot message. Quoted text is included as context.
+Example `.env` values:
 
 ```env
+SESSION_ID=your_session_id
 CHATBOT_MODE=off
 AUTO_VIEW_STATUS=false
 AUTO_LIKE_STATUS=false
@@ -67,9 +66,15 @@ AUTO_TYPING=false
 AUTO_RECORD_TYPE=false
 ```
 
-Leave a variable unset to use its built-in default. To return a setting to its environment default after a command has saved it, remove that setting's key from `settings.json` in the active data directory.
+Set chatbot mode with `.chatbot dm`, `.chatbot group`, `.chatbot all`, `.chatbot mention`, or `.chatbot off`. `dm` answers in private chats, `group` answers every group message, `all` answers in DMs and groups, and `mention` answers in groups when the bot is mentioned or someone replies to a bot message. Quoted text is included as context.
 
-Bot settings, added owners, group settings, anti-call settings, and saved bank details use JSON files under `database/` by default. Set `BOT_DATA_DIR` to a persistent mounted directory on hosts that support persistent storage to keep these files across process or deployment restarts. Ephemeral hosts do not preserve local files across dyno replacement, so use the host's durable database or storage service when state must survive that event.
+Leave a variable unset to use its built-in default. To return a setting to its environment default after an owner command has saved it, remove that setting's key from `settings.json` in the active data directory.
+
+Bot settings, added owners, group settings, anti-call settings, and saved bank details use JSON files under `database/` by default. Set `BOT_DATA_DIR` to a persistent mounted directory to preserve those files across restarts.
+
+Baileys keeps its local authentication and Signal key files in `session/`. `SESSION_ID` restores `creds.json` only; it does not restore the other Signal keys. On hosts with persistent storage, preserve the bot's `session/` directory across restarts. Ephemeral hosts may discard those local keys when replacing a dyno, even though the bot can reconnect from `SESSION_ID`.
+
+The built-in health endpoint uses the host-provided `PORT` value (default `3000`); `/readyz` reports whether WhatsApp is connected.
 
 ---
 
@@ -78,7 +83,7 @@ Bot settings, added owners, group settings, anti-call settings, and saved bank d
 - Create a server on your panel
 - Upload zip file 🗃️
 - Unzip it and others
-- Start server
+- Set the startup command to `npm start` (or `node index.js`).
 ---
 
 ## OTHER DEPLOYMENT PLATFORMS
@@ -122,6 +127,7 @@ bash
 npm i -g pm2 && pm2 start npm --name elite-pro-v2 -- start && pm2 save && pm2 logs
 Paste this after the installation
 ```
+On a VPS, configure PM2 to start after an operating-system reboot with `pm2 startup`, then run the command PM2 prints and `pm2 save`. On a hosting panel, use its startup and restart settings instead.
 ---
 
 <p align="left">  

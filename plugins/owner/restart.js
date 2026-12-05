@@ -1,4 +1,4 @@
-import { requestRestart } from '../../index.js'
+import { requestRestart } from '../../ElitePro.js'
 
 let handler = async (m, { EliteProTech }) => {
     await m.reply('Restarting bot...')

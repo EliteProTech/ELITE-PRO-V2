@@ -3,9 +3,9 @@
   "version": "2.0.0",
   "author": "EliteProTech",
   "type": "module",
-  "main": "index.js",
+  "main": "ElitePro.js",
   "scripts": {
-    "start": "node supervisor.js"
+    "start": "node index.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "7.0.1",

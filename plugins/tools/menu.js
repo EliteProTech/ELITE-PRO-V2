@@ -1,4 +1,4 @@
-import { plugins } from '../../index.js'
+import { plugins } from '../../ElitePro.js'
 import { readFileSync } from 'fs'
 import { fileURLToPath } from 'url'
 

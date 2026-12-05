@@ -5,7 +5,7 @@ import fs from 'fs'
 import axios from 'axios'
 import { unzipSync } from 'fflate'
 import { fileURLToPath } from 'url'
-import { reloadEvents, reloadPlugins, requestRestart } from '../../index.js'
+import { reloadEvents, reloadPlugins, requestRestart } from '../../ElitePro.js'
 
 const execFileAsync = promisify(execFile)
 const projectRoot = path.resolve(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'))
@@ -87,6 +87,7 @@ const reloadRuntimeFiles = async files => {
 
     const restartRequired = changed.some(file =>
         file === 'index.js' ||
+        file === 'ElitePro.js' ||
         file === 'config.js' ||
         file === 'package.json' ||
         file === 'package-lock.json'

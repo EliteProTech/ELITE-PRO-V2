@@ -1,1 +1,1 @@
-web: node supervisor.js
+web: node index.js

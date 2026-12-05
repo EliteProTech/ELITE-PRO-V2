@@ -1,4 +1,4 @@
-import { plugins } from '../../index.js'
+import { plugins } from '../../ElitePro.js'
 
 let handler = async (m) => {
     const hidden = new Set()
