@@ -2,14 +2,28 @@ import { addScheduledTask, cancelScheduledTask, listScheduledTasks } from '../..
 
 function parseDuration(value) {
     const input = String(value || '').trim().toLowerCase()
-    const parts = [...input.matchAll(/(\d+)(s|m|h|d)/g)]
+    const parts = [...input.matchAll(/(\d+)(m|h|d)/g)]
     if (!parts.length || parts.map(part => part[0]).join('') !== input) return null
 
-    const factors = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 }
+    const factors = { m: 60_000, h: 3_600_000, d: 86_400_000 }
     const duration = parts.reduce((total, part) => total + Number(part[1]) * factors[part[2]], 0)
     return Number.isSafeInteger(duration) && duration >= 60_000 && duration <= 30 * 86_400_000
         ? duration
         : null
+}
+
+function formatDuration(milliseconds) {
+    let minutes = Math.max(1, Math.ceil(milliseconds / 60_000))
+    const units = [['day', 1440], ['hour', 60], ['minute', 1]]
+    const parts = []
+    for (const [unit, size] of units) {
+        const count = Math.floor(minutes / size)
+        if (count) {
+            parts.push(`${count} ${unit}${count === 1 ? '' : 's'}`)
+            minutes %= size
+        }
+    }
+    return parts.join(' ')
 }
 
 async function resolveChannel(EliteProTech, value) {
@@ -38,7 +52,16 @@ async function resolveChannel(EliteProTech, value) {
         throw new Error('This Baileys connection cannot resolve channel invite links.')
     }
 
-    const metadata = await EliteProTech.newsletterMetadata('invite', inviteCode)
+    let metadata
+    try {
+        metadata = await EliteProTech.newsletterMetadata('invite', inviteCode)
+    } catch (error) {
+        const detail = String(error?.message || error)
+        if (/JSON|parse|token/i.test(detail)) {
+            throw new Error('Baileys could not read the channel invite response. Try again, or use the channel JID (ending in @newsletter) instead.')
+        }
+        throw new Error(`Could not look up that channel invite: ${detail}`)
+    }
     if (!metadata?.id?.endsWith('@newsletter')) throw new Error('I could not resolve that channel.')
     return metadata.id
 }
@@ -49,7 +72,8 @@ const handler = async (m, { EliteProTech, args, command }) => {
         if (!posts.length) return m.reply('You have no pending channel posts.')
         const lines = posts.slice(0, 15).map(post => {
             const preview = post.message.length > 90 ? `${post.message.slice(0, 87)}…` : post.message
-            return `• *${post.id}* — ${new Date(post.dueAt).toLocaleString()}\n  ${post.target}\n  ${preview}`
+            const remaining = post.dueAt <= Date.now() ? 'due now' : `in ${formatDuration(post.dueAt - Date.now())}`
+            return `• *${post.id}* — ${remaining}\n  ${post.target}\n  ${preview}`
         })
         return m.reply(`🗓️ *Scheduled channel posts*\n\n${lines.join('\n\n')}${posts.length > 15 ? `\n\nShowing 15 of ${posts.length}.` : ''}\n\nCancel one with *${global.prefix || '.'}cancelscheduledpost ID*.`)
     }
@@ -66,7 +90,7 @@ const handler = async (m, { EliteProTech, args, command }) => {
     const message = messageParts.join(' ').trim() || m.quoted?.text || m.quoted?.caption || ''
     const delay = parseDuration(delayInput)
     if (!channelInput || !delay || !message) {
-        return m.reply(`Usage: ${global.prefix || '.'}schedulepost <channel link or ID> <delay> <text>\nExample: ${global.prefix || '.'}schedulepost https://whatsapp.com/channel/INVITE_CODE 2h Hello from EliteProTech\nTime formats: 10m, 2h, 1d, or 1h30m. Text posts only.`)
+        return m.reply(`Usage: ${global.prefix || '.'}schedulepost <channel link or ID> <delay> <text>\nExample: ${global.prefix || '.'}schedulepost https://whatsapp.com/channel/INVITE_CODE 2h Hello from EliteProTech\nTime formats: 10m, 2h, 1d, or 1h30m. Minimum: 1 minute. Text posts only.`)
     }
 
     try {
@@ -78,7 +102,7 @@ const handler = async (m, { EliteProTech, args, command }) => {
             message,
             dueAt: Date.now() + delay
         })
-        await m.reply(`🗓️ Channel post scheduled for *${new Date(task.dueAt).toLocaleString()}*.\nChannel: ${channel}\nID: *${task.id}*\nUse *${global.prefix || '.'}scheduledposts* to list or *${global.prefix || '.'}cancelscheduledpost ${task.id}* to cancel.`)
+        await m.reply(`🗓️ Channel post scheduled for *in ${formatDuration(delay)}*.\nChannel: ${channel}\nID: *${task.id}*\nUse *${global.prefix || '.'}scheduledposts* to list or *${global.prefix || '.'}cancelscheduledpost ${task.id}* to cancel.`)
     } catch (error) {
         await m.reply(`Could not schedule the post: ${error.message || error}`)
     }
