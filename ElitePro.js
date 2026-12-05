@@ -361,11 +361,15 @@ export default async function handleMessage(EliteProTech, m) {
     const dispatchStartedAt = Date.now()
     try {
         const { body, isButtonResponse } = extractCommandFromMessage(m)
-        if (!body) return
+        if (!body) {
+            traceBot('dispatch-ignored', { reason: 'no-text-body', chat: traceJid(m.chat), messageKind: Object.keys(m.message || {}).filter(key => key !== 'messageContextInfo').slice(0, 4).join(',') || 'none' })
+            return
+        }
         m.text = body
         m.isButtonResponse = isButtonResponse
 
         if (global.botMode === 'self' && !m.isOwner && !m.fromMe) {
+            traceBot('dispatch-ignored', { reason: 'self-mode', chat: traceJid(m.chat), sender: traceJid(m.sender) })
             return
         }
 
@@ -413,7 +417,10 @@ export default async function handleMessage(EliteProTech, m) {
             commandName = command
 
             const handler = plugins.get(command)
-            if (!handler) return
+            if (!handler) {
+                traceBot('dispatch-ignored', { reason: 'button-command-not-found', command })
+                return
+            }
 
             const denied = checkAccess(handler)
             if (denied) return
@@ -456,14 +463,23 @@ export default async function handleMessage(EliteProTech, m) {
         }
 
         const prefix = global.prefix
-        if (prefix && !m.text.startsWith(prefix)) return
+        if (prefix && !m.text.startsWith(prefix)) {
+            traceBot('dispatch-ignored', { reason: 'prefix-mismatch', chat: traceJid(m.chat), configuredPrefix: prefix, textLength: m.text.length })
+            return
+        }
         const body2 = m.text.slice(prefix.length).trim()
-        if (!body2) return
+        if (!body2) {
+            traceBot('dispatch-ignored', { reason: 'empty-after-prefix', chat: traceJid(m.chat), configuredPrefix: prefix })
+            return
+        }
         const args = body2.split(/\s+/)
         const command = args.shift().toLowerCase()
         commandName = command
         const handler = plugins.get(command)
-        if (!handler) return
+        if (!handler) {
+            traceBot('dispatch-ignored', { reason: 'command-not-found', command, configuredPrefix: prefix })
+            return
+        }
         const denied = checkAccess(handler)
         if (denied) return
         logCommandUsage(command)
