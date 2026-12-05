@@ -795,7 +795,13 @@ async function start() {
 
             for (const raw of messages) {
                 const contentKeys = Object.keys(raw?.message || {}).filter(key => key !== 'messageContextInfo')
-                const eventContext = { chat: traceJid(raw?.key?.remoteJid), sender: traceJid(raw?.key?.participant || raw?.key?.remoteJid), messageKind: contentKeys.slice(0, 4).join(',') || 'none' }
+                const messageTimestamp = Number(raw?.messageTimestamp?.toNumber?.() ?? raw?.messageTimestamp) || 0
+                const eventContext = {
+                    chat: traceJid(raw?.key?.remoteJid),
+                    sender: traceJid(raw?.key?.participant || raw?.key?.remoteJid),
+                    messageKind: contentKeys.slice(0, 4).join(',') || 'none',
+                    messageAgeMs: messageTimestamp ? Math.max(0, Date.now() - messageTimestamp * 1000) : null
+                }
                 if (!hasMessageContent(raw)) {
                     traceBot('message-skipped', { ...eventContext, reason: 'no-content' })
                     continue
