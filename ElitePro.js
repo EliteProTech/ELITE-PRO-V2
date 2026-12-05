@@ -259,9 +259,18 @@ export function wireEventDispatchers(EliteProTech) {
         if (wiredEventNames.has(name)) continue
         wiredEventNames.add(name)
         EliteProTech.ev.on(name, async (data) => {
+            if (name === 'messages.update' && Array.isArray(data)) {
+                for (const update of data) {
+                    traceBot('outbound-status', {
+                        messageId: update?.key?.id ? `…${String(update.key.id).slice(-6)}` : 'unknown',
+                        status: update?.update?.status ?? 'unknown',
+                        hasError: Boolean(update?.update?.messageStubType || update?.update?.error)
+                    })
+                }
+            }
             if (name === 'messages.upsert') {
                 const messages = (data.messages || []).filter(raw => hasMessageContent(raw) && acceptMessage(raw))
-            traceBot('event-upsert-filter', { event: name, received: data.messages?.length || 0, accepted: messages.length })
+                traceBot('event-upsert-filter', { event: name, received: data.messages?.length || 0, accepted: messages.length })
                 if (!messages.length) return
                 data = { ...data, messages }
             }
