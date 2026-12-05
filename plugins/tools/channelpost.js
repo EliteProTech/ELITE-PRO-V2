@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import { proto, getContentType } from '@whiskeysockets/baileys'
+import { resolveNewsletterInvite } from '../../lib/newsletter.js'
 
 const MEDIA_HOST = 'https://mmg.whatsapp.net'
 
@@ -104,20 +105,19 @@ const handler = async (m, { EliteProTech, text = '' }) => {
     const link = parseChannelPostLink(input)
     if (!link) return m.reply('That is not a valid WhatsApp Channel post link. It should include the channel code and post ID.')
 
-    if (typeof EliteProTech.newsletterMetadata !== 'function' || typeof EliteProTech.query !== 'function') {
+    if (typeof EliteProTech.query !== 'function') {
         return m.reply('This Baileys connection does not support fetching channel posts.')
     }
 
     try {
-        const metadata = await EliteProTech.newsletterMetadata('invite', link.inviteCode)
-        if (!metadata?.id) return m.reply('Could not resolve that channel. Check that the link is valid.')
+        const channelId = await resolveNewsletterInvite(EliteProTech, link.inviteCode)
 
         const result = await EliteProTech.query({
             tag: 'iq',
             attrs: { id: EliteProTech.generateMessageTag(), type: 'get', xmlns: 'newsletter', to: 's.whatsapp.net' },
             content: [{
                 tag: 'messages',
-                attrs: { type: 'jid', jid: metadata.id, count: '5', after: String(link.postId - 1) }
+                attrs: { type: 'jid', jid: channelId, count: '5', after: String(link.postId - 1) }
             }]
         })
 

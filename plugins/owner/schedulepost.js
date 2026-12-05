@@ -1,4 +1,22 @@
 import { addScheduledTask, cancelScheduledTask, listScheduledTasks } from '../../lib/scheduler.js'
+import { resolveNewsletterInvite } from '../../lib/newsletter.js'
+import { toPTT } from '../../lib/converter.js'
+
+const MEDIA_TYPES = {
+    imageMessage: 'image',
+    videoMessage: 'video',
+    audioMessage: 'audio'
+}
+
+function audioExtension(mimetype = '') {
+    const type = mimetype.toLowerCase()
+    if (type.includes('ogg')) return 'ogg'
+    if (type.includes('mpeg') || type.includes('mp3')) return 'mp3'
+    if (type.includes('wav')) return 'wav'
+    if (type.includes('webm')) return 'webm'
+    if (type.includes('mp4') || type.includes('m4a') || type.includes('aac')) return 'm4a'
+    return 'bin'
+}
 
 function parseDuration(value) {
     const input = String(value || '').trim().toLowerCase()
@@ -48,22 +66,12 @@ async function resolveChannel(EliteProTech, value) {
     if (!/^[A-Za-z0-9_-]{8,}$/.test(inviteCode)) {
         throw new Error('Provide a channel invite link, invite code, or channel ID.')
     }
-    if (typeof EliteProTech.newsletterMetadata !== 'function') {
-        throw new Error('This Baileys connection cannot resolve channel invite links.')
-    }
-
-    let metadata
     try {
-        metadata = await EliteProTech.newsletterMetadata('invite', inviteCode)
+        return await resolveNewsletterInvite(EliteProTech, inviteCode)
     } catch (error) {
         const detail = String(error?.message || error)
-        if (/JSON|parse|token/i.test(detail)) {
-            throw new Error('Baileys could not read the channel invite response. Try again, or use the channel JID (ending in @newsletter) instead.')
-        }
         throw new Error(`Could not look up that channel invite: ${detail}`)
     }
-    if (!metadata?.id?.endsWith('@newsletter')) throw new Error('I could not resolve that channel.')
-    return metadata.id
 }
 
 const handler = async (m, { EliteProTech, args, command }) => {
@@ -71,7 +79,11 @@ const handler = async (m, { EliteProTech, args, command }) => {
         const posts = listScheduledTasks({ type: 'channel-post', createdBy: m.sender })
         if (!posts.length) return m.reply('You have no pending channel posts.')
         const lines = posts.slice(0, 15).map(post => {
-            const preview = post.message.length > 90 ? `${post.message.slice(0, 87)}…` : post.message
+            const preview = post.message
+                ? post.message.length > 90 ? `${post.message.slice(0, 87)}…` : post.message
+                : post.mediaType === 'image' ? '📷 Image'
+                    : post.mediaType === 'video' ? '🎥 Video'
+                        : post.mediaType === 'audio' ? '🎙️ Voice note' : 'Text post'
             const remaining = post.dueAt <= Date.now() ? 'due now' : `in ${formatDuration(post.dueAt - Date.now())}`
             return `• *${post.id}* — ${remaining}\n  ${post.target}\n  ${preview}`
         })
@@ -87,22 +99,43 @@ const handler = async (m, { EliteProTech, args, command }) => {
     }
 
     const [channelInput, delayInput, ...messageParts] = args
-    const message = messageParts.join(' ').trim() || m.quoted?.text || m.quoted?.caption || ''
+    const target = MEDIA_TYPES[m.quoted?.mtype] ? m.quoted : MEDIA_TYPES[m.mtype] ? m : null
+    const mediaType = target ? MEDIA_TYPES[target.mtype] : null
+    let message = messageParts.join(' ').trim()
+    if (!message && target === m.quoted) message = m.quoted?.caption || m.quoted?.text || ''
     const delay = parseDuration(delayInput)
-    if (!channelInput || !delay || !message) {
-        return m.reply(`Usage: ${global.prefix || '.'}schedulepost <channel link or ID> <delay> <text>\nExample: ${global.prefix || '.'}schedulepost https://whatsapp.com/channel/INVITE_CODE 2h Hello from EliteProTech\nTime formats: 10m, 2h, 1d, or 1h30m. Minimum: 1 minute. Text posts only.`)
+    if (!channelInput || !delay || (!message && !mediaType)) {
+        return m.reply(`Usage: ${global.prefix || '.'}schedulepost <channel link or ID> <delay> [caption]\nExample: ${global.prefix || '.'}schedulepost https://whatsapp.com/channel/INVITE_CODE 2h Hello from EliteProTech\nReply to or send an image, video, or audio with the command. Images/videos can have a caption; audio is sent as a voice note without a caption.\nTime formats: 10m, 2h, 1d, or 1h30m. Minimum: 1 minute.`)
+    }
+    if (mediaType === 'audio' && message) {
+        return m.reply('Voice-note posts do not support a caption. Remove the text after the delay and try again.')
     }
 
     try {
         const channel = await resolveChannel(EliteProTech, channelInput)
+        let media
+        if (target) {
+            const declaredSize = Number(target.msg?.fileLength?.toString?.() || target.msg?.fileLength || 0)
+            if (declaredSize > 20 * 1024 * 1024) {
+                return m.reply('Scheduled media is limited to 20 MB per post.')
+            }
+
+            let buffer = await target.download()
+            if (!buffer) throw new Error('Could not download the attached media.')
+            if (mediaType === 'audio') buffer = await toPTT(buffer, audioExtension(target.mimetype))
+            media = { type: mediaType, mimetype: mediaType === 'audio' ? 'audio/ogg; codecs=opus' : target.mimetype, buffer }
+        }
+
         const task = addScheduledTask({
             type: 'channel-post',
             createdBy: m.sender,
             target: channel,
             message,
-            dueAt: Date.now() + delay
+            dueAt: Date.now() + delay,
+            media
         })
-        await m.reply(`🗓️ Channel post scheduled for *in ${formatDuration(delay)}*.\nChannel: ${channel}\nID: *${task.id}*\nUse *${global.prefix || '.'}scheduledposts* to list or *${global.prefix || '.'}cancelscheduledpost ${task.id}* to cancel.`)
+        const postType = mediaType === 'image' ? 'Image' : mediaType === 'video' ? 'Video' : mediaType === 'audio' ? 'Voice note' : 'Text'
+        await m.reply(`🗓️ ${postType} channel post scheduled for *in ${formatDuration(delay)}*.\nChannel: ${channel}\nID: *${task.id}*\nUse *${global.prefix || '.'}scheduledposts* to list or *${global.prefix || '.'}cancelscheduledpost ${task.id}* to cancel.`)
     } catch (error) {
         await m.reply(`Could not schedule the post: ${error.message || error}`)
     }

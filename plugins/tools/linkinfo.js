@@ -1,4 +1,5 @@
 import { generateWAMessageFromContent } from '@whiskeysockets/baileys'
+import { resolveNewsletterInvite } from '../../lib/newsletter.js'
 
 function findWhatsAppLink(text = '') {
     const match = String(text).match(/(?:https?:\/\/)?(?:www\.)?(?:whatsapp\.com\/channel\/|chat\.whatsapp\.com\/)[^\s<>]+/i)
@@ -75,13 +76,12 @@ let handler = async (m, { EliteProTech, command, text = '' }) => {
 
     try {
         if (type === 'channel') {
-            const result = await EliteProTech.newsletterMetadata('invite', invite.code)
-            if (!result?.id) throw new Error('No channel ID was returned.')
+            const channelId = await resolveNewsletterInvite(EliteProTech, invite.code)
 
             await sendCopyMessage(EliteProTech, m, {
-                text: `📢 *WhatsApp Channel Info*\n\n📌 *Channel Code:*\n${invite.code}\n\n🆔 *Channel ID:*\n${result.id}\n\n🔗 *Link:*\n${invite.link}`,
+                text: `📢 *WhatsApp Channel Info*\n\n📌 *Channel Code:*\n${invite.code}\n\n🆔 *Channel ID:*\n${channelId}\n\n🔗 *Link:*\n${invite.link}`,
                 buttonLabel: 'Copy Channel ID 📋',
-                copyValue: result.id
+                copyValue: channelId
             })
         } else {
             const result = await EliteProTech.groupGetInviteInfo(invite.code)
