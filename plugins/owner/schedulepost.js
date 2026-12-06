@@ -126,7 +126,7 @@ const handler = async (m, { EliteProTech, args, command }) => {
             media = { type: mediaType, mimetype: mediaType === 'audio' ? 'audio/ogg; codecs=opus' : target.mimetype, buffer }
         }
 
-        const task = addScheduledTask({
+        const task = await addScheduledTask({
             type: 'channel-post',
             createdBy: m.sender,
             target: channel,

@@ -3,7 +3,7 @@ let handler = async (m, { EliteProTech }) => {
     const sent = await EliteProTech.reply(m.chat, 'Speed test..', m)
     const latency = Date.now() - start
     await EliteProTech.sendMessage(m.chat, {
-        text: `*🌩️ 𝐏๏፝֟ƞ̽g ${latency}𝐌ʂ*`,
+        text: `*𝐏๏፝֟ƞ̽g ${latency}mʂ*`,
         edit: sent.key
     })
 }

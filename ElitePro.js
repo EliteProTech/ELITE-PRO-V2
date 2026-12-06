@@ -1,3 +1,4 @@
+import './config.js'
 import readline from 'readline'
 import fs from 'fs'
 import path from 'path'
@@ -10,7 +11,6 @@ import { smsg, makeWASocket, bind, sendNotification, getGroupMetadata } from './
 import { readDatabaseJson } from './lib/persistence.js'
 import { resumeScheduledTasks } from './lib/scheduler.js'
 import { suppressSignalLogs } from './lib/filter.js'
-import './config.js'
 
 suppressSignalLogs()
 
@@ -766,14 +766,14 @@ async function start() {
                 if (!hasMessageContent(raw) || !isLikelyFreshMessage(raw) || !acceptMessage(raw)) continue
                 setImmediate(async () => {
                     try {
-                        let m = raw
-                        if (!hasMessageContent(m) || m.key.remoteJid === 'status@broadcast') return
-                        m = await smsg(socket, m)
-                        if (m) {
-                            await handleMessage(socket, m)
+                        let message = raw
+                        if (!hasMessageContent(message) || message.key?.remoteJid === 'status@broadcast') return
+                        message = await smsg(socket, message)
+                        if (socket === EliteProTech && message) {
+                            await handleMessage(socket, message)
                         }
-                    } catch (e) {
-                        console.error('[MESSAGE] Failed to process message:', e)
+                    } catch (error) {
+                        console.error('[MESSAGE] Failed to process message:', error)
                     }
                 })
             }
