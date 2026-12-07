@@ -353,7 +353,7 @@ export default async function handleMessage(EliteProTech, m) {
             await sendNotification(EliteProTech, m, title, text)
         }
         const logCommandUsage = (command, extra = '') => {
-            const from = m.isGroup ? `group ${m.chat}` : (m.isNewsletter ? `channel ${m.chat}` : 'DM')
+            const from = m.isGroup ? `Group ${m.chat}` : (m.isNewsletter ? `channel ${m.chat}` : 'DM')
             const usedPrefix = global.prefix
             console.log(
                 chalk.cyan('CMD ') +
@@ -745,11 +745,13 @@ async function start() {
         socket.ev.on('creds.update', async update => {
             if (socket !== EliteProTech) return
             try {
-                const temp = `${credsPath}.tmp`
-                fs.writeFileSync(temp, JSON.stringify(state.creds, BufferJSON.replacer))
-                fs.renameSync(temp, credsPath)
-            } catch {
-                await saveCreds(update)
+                await saveCreds()
+            } catch (error) {
+                try {
+                    const temp = `${credsPath}.tmp`
+                    fs.writeFileSync(temp, JSON.stringify(state.creds, BufferJSON.replacer))
+                    fs.renameSync(temp, credsPath)
+                } catch {}
             }
             if (update?.registered === false) disableReconnectForLogout()
         })
