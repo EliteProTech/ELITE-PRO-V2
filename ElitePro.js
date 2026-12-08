@@ -890,7 +890,6 @@ const server = http.createServer((req, res) => {
 const PORT = process.env.PORT || 3000
 let healthServerStarting = false
 let healthServerReady = false
-let healthServerRetryTimer = null
 
 function startHealthServer() {
     if (!isWorker || healthServerStarting || healthServerReady) return
@@ -905,12 +904,6 @@ function startHealthServer() {
         healthServerStarting = false
         server.off('listening', onListening)
         if (error.code === 'EADDRINUSE') {
-            if (!healthServerRetryTimer) {
-                healthServerRetryTimer = setTimeout(() => {
-                    healthServerRetryTimer = null
-                    startHealthServer()
-                }, 1000)
-            }
             return
         }
         console.error('[SERVER] Health server error:', error.message || error)
@@ -935,7 +928,6 @@ const isLoggedOutDisconnect = statusCode => Number(statusCode) === Number(Discon
 
 const shutdown = async () => {
     try {
-        if (healthServerRetryTimer) clearTimeout(healthServerRetryTimer)
         if (reconnectTimer) clearTimeout(reconnectTimer)
         if (reconnectStabilityTimer) clearTimeout(reconnectStabilityTimer)
         EliteProTech?.ev.removeAllListeners()
@@ -950,7 +942,6 @@ function exitAfterFatalError(label, error) {
     fatalErrorInProgress = true
     console.error(`[${label}] Fatal process error; exiting so the supervisor can restart safely:`, error)
     try {
-        if (healthServerRetryTimer) clearTimeout(healthServerRetryTimer)
         if (reconnectTimer) clearTimeout(reconnectTimer)
         if (reconnectStabilityTimer) clearTimeout(reconnectStabilityTimer)
         EliteProTech?.ev.removeAllListeners()
