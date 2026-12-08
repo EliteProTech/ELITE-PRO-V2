@@ -68,14 +68,6 @@ AUTO_RECORD_TYPE=false
 
 Set chatbot mode with `.chatbot dm`, `.chatbot group`, `.chatbot all`, `.chatbot mention`, or `.chatbot off`. `dm` answers in private chats, `group` answers every group message, `all` answers in DMs and groups, and `mention` answers in groups when the bot is mentioned or someone replies to a bot message. Quoted text is included as context.
 
-Leave a variable unset to use its built-in default. To return a setting to its environment default after an owner command has saved it, remove that setting's key from `settings.json` in the active data directory.
-
-Bot settings, added owners, group settings, anti-call settings, and saved bank details use JSON files under `database/` by default. Set `BOT_DATA_DIR` to a persistent mounted directory to preserve those files across restarts.
-
-Baileys keeps its local authentication and Signal key files in `session/`. `SESSION_ID` restores `creds.json` only; it does not restore the other Signal keys. On hosts with persistent storage, preserve the bot's `session/` directory across restarts. Ephemeral hosts may discard those local keys when replacing a dyno, even though the bot can reconnect from `SESSION_ID`.
-
-The built-in health endpoint uses the host-provided `PORT` value (default `3000`); `/readyz` reports whether WhatsApp is connected.
-
 ---
 
 ## FOR PANEL DEPLOYMENT
