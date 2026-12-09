@@ -1,25 +1,25 @@
-import { generateWAMessageContent } from '@whiskeysockets/baileys'
+import { toPTT } from '../../lib/converter.js'
 
 const COLORS = {
-    green: 0xFF25D366,
-    red: 0xFFFF0000,
-    blue: 0xFF0000FF,
-    yellow: 0xFFFFFF00,
-    purple: 0xFF800080,
-    black: 0xFF000000,
-    white: 0xFFFFFFFF,
-    orange: 0xFFFFA500,
-    pink: 0xFFFF69B4,
-    cyan: 0xFF00FFFF,
-    lime: 0xFF00FF00,
-    gold: 0xFFFFD700,
-    brown: 0xFFA52A2A,
-    gray: 0xFF808080,
-    silver: 0xFFC0C0C0,
-    navy: 0xFF000080,
-    teal: 0xFF008080,
-    violet: 0xFFEE82EE,
-    indigo: 0xFF4B0082
+    green: '#25D366',
+    red: '#FF0000',
+    blue: '#0000FF',
+    yellow: '#FFFF00',
+    purple: '#800080',
+    black: '#000000',
+    white: '#FFFFFF',
+    orange: '#FFA500',
+    pink: '#FF69B4',
+    cyan: '#00FFFF',
+    lime: '#00FF00',
+    gold: '#FFD700',
+    brown: '#A52A2A',
+    gray: '#808080',
+    silver: '#C0C0C0',
+    navy: '#000080',
+    teal: '#008080',
+    violet: '#EE82EE',
+    indigo: '#4B0082'
 }
 
 const MEDIA_TYPES = new Set([
@@ -28,7 +28,7 @@ const MEDIA_TYPES = new Set([
     'audioMessage'
 ])
 
-const hexToArgb = hex => {
+const hexToColor = hex => {
     if (!hex) return undefined
 
     hex = hex.replace('#', '').trim()
@@ -41,16 +41,7 @@ const hexToArgb = hex => {
         return undefined
     }
 
-    const r = parseInt(hex.slice(0, 2), 16)
-    const g = parseInt(hex.slice(2, 4), 16)
-    const b = parseInt(hex.slice(4, 6), 16)
-
-    return (
-        ((0xFF << 24) |
-        (r << 16) |
-        (g << 8) |
-        b) >>> 0
-    )
+    return `#${hex}`
 }
 
 const parseTextAndColor = input => {
@@ -64,7 +55,7 @@ const parseTextAndColor = input => {
 
     const color =
         COLORS[colorName] ??
-        hexToArgb(colorName)
+        hexToColor(colorName)
 
     return {
         text,
@@ -72,68 +63,11 @@ const parseTextAndColor = input => {
     }
 }
 
-const groupStatus = async (EliteProTech, jid, content) => {
-    const {
-        backgroundColor,
-        font
-    } = content
-
-    delete content.backgroundColor
-    delete content.font
-
-    const inside = await generateWAMessageContent(
-        content,
-        {
-            upload: EliteProTech.waUploadToServer
-        }
-    )
-
-    const messageType = Object.keys(inside)[0]
-
-    if (!messageType || !inside[messageType]) {
-        throw new Error('Unable to generate message content.')
-    }
-
-    const groupStatusContext = {
-        featureEligibilities: {
-            canReceiveMultiReact: true
-        },
-        statusSourceType: 4,
-        statusAttributions: [
-            {
-                type: 10
-            }
-        ],
-        isGroupStatus: true,
-        statusAudienceMetadata: {
-            audienceType: 1
-        }
-    }
-
-    inside[messageType].contextInfo = {
-        ...(inside[messageType].contextInfo || {}),
-        ...groupStatusContext
-    }
-
-    if (messageType === 'extendedTextMessage') {
-        if (backgroundColor !== undefined) {
-            inside[messageType].backgroundArgb = backgroundColor
-        }
-
-        inside[messageType].textArgb = 0xFFFFFFFF
-        inside[messageType].font = font || 5
-        inside[messageType].previewType = 0
-        inside[messageType].inviteLinkGroupTypeV2 = 0
-    }
-
-    await EliteProTech.relayMessage(
-        jid,
-        inside,
-        {}
-    )
-
-    return true
-}
+const groupStatus = (EliteProTech, jid, content, options = {}) =>
+    EliteProTech.sendMessage(jid, content, {
+        ...options,
+        groupStatus: true
+    })
 
 let handler = async (m, { text, EliteProTech }) => {
     const quoted = m.quoted
@@ -163,18 +97,19 @@ let handler = async (m, { text, EliteProTech }) => {
 
     try {
         if (hasMedia) {
-            const media = await quoted.download()
+            const downloadedMedia = await quoted.download()
 
-            if (!media) {
+            if (!downloadedMedia) {
                 throw new Error(
                     'Unable to download the quoted media.'
                 )
             }
 
-            const caption =
-                quoted.text ||
-                quoted.caption ||
-                ''
+            const media = Buffer.isBuffer(downloadedMedia)
+                ? downloadedMedia
+                : Buffer.from(downloadedMedia)
+
+            const caption = quoted.text || quoted.caption || ''
 
             if (quoted.mtype === 'imageMessage') {
                 await groupStatus(
@@ -199,17 +134,14 @@ let handler = async (m, { text, EliteProTech }) => {
             }
 
             else if (quoted.mtype === 'audioMessage') {
+                const audio = await toPTT(media)
                 await groupStatus(
                     EliteProTech,
                     m.chat,
                     {
-                        audio: media,
-                        mimetype:
-                            quoted.mimetype ||
-                            'audio/mpeg',
-                        ptt: Boolean(
-                            quoted.msg?.ptt
-                        )
+                        audio,
+                        mimetype: 'audio/ogg; codecs=opus',
+                        ptt: true
                     }
                 )
             }
@@ -217,20 +149,17 @@ let handler = async (m, { text, EliteProTech }) => {
             return
         }
 
+        const backgroundColor = color ??
+            `#${Math.floor(Math.random() * 0xFFFFFF).toString(16).padStart(6, '0')}`
+
         await groupStatus(
             EliteProTech,
             m.chat,
             {
-                text: statusText,
-                backgroundColor:
-                    color ??
-                    (
-                        0xFF000000 +
-                        Math.floor(
-                            Math.random() *
-                            0xFFFFFF
-                        )
-                    ),
+                text: statusText
+            },
+            {
+                backgroundColor,
                 font: 5
             }
         )

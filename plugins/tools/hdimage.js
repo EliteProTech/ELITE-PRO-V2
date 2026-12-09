@@ -4,6 +4,7 @@ import { uploadToEliteTempUrl } from '../../lib/uploader.js'
 
 const API_URL = 'https://api.eliteprotech.site/image/jpghd'
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
+const MAX_ENHANCED_IMAGE_BYTES = 20 * 1024 * 1024
 
 function getApiError(data, status) {
     const message = data?.error || data?.message || data?.msg
@@ -73,10 +74,33 @@ let handler = async (m, { EliteProTech, text = '' }) => {
             return await m.reply('Image enhancement failed: the API returned an invalid image URL.')
         }
 
-        return await EliteProTech.sendMessage(m.chat, {
-            image: { url: resultUrl.toString() },
+        const enhancedResponse = await axios.get(resultUrl.toString(), {
+            responseType: 'arraybuffer',
+            timeout: 120_000,
+            maxContentLength: MAX_ENHANCED_IMAGE_BYTES,
+            validateStatus: status => status >= 200 && status < 300
+        })
+        const enhancedImage = Buffer.from(enhancedResponse.data)
+        if (!enhancedImage.length || enhancedImage.length > MAX_ENHANCED_IMAGE_BYTES) {
+            return await m.reply('Image enhancement failed: the returned image is empty or too large.')
+        }
+
+        const standardMessage = await EliteProTech.sendMessage(m.chat, {
+            image: enhancedImage,
             mimetype: 'image/jpeg'
         }, { quoted: m })
+
+        try {
+            await EliteProTech.sendMessage(m.chat, {
+                image: enhancedImage,
+                mimetype: 'image/jpeg',
+                association: { type: 'HD', parent: standardMessage }
+            })
+        } catch {
+            return await m.reply('The enhanced image was sent, but WhatsApp could not attach its HD copy.')
+        }
+
+        return standardMessage
     } catch (error) {
         const responseData = error.response?.data
         const message = responseData

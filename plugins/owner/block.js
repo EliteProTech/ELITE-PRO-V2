@@ -9,7 +9,10 @@ let handler = async (m, { EliteProTech, args, command }) => {
     }
 
     target = EliteProTech.decodeJid(target)
-    if (target === EliteProTech.decodeJid(EliteProTech.user.id)) {
+    const ownIds = [EliteProTech.user.id, EliteProTech.user.lid]
+        .filter(Boolean)
+        .map(id => EliteProTech.decodeJid(id))
+    if (ownIds.includes(target)) {
         return await m.reply('You cannot block or unblock the bot’s own account.')
     }
     if (!/@(?:s\.whatsapp\.net|lid)$/.test(target)) {
