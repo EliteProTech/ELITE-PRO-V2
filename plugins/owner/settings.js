@@ -4,6 +4,12 @@ let handler = async (m) => {
     const prefix = global.prefix || 'none'
     const status = value => value ? 'ON' : 'OFF'
     const antiCall = getAntiCallSettings()
+    const antiCallAction = {
+        off: 'off',
+        decline: 'decline',
+        decline_and_block: 'decline and block',
+        block_only: 'block'
+    }[antiCall.action] || antiCall.action
 
     await m.reply(
         `*Bot Settings*\n\n` +
@@ -18,7 +24,7 @@ let handler = async (m) => {
         `Auto-recording: *${status(global.autoRecording)}*\n` +
         `Auto-typing: *${status(global.autoTyping)}*\n` +
         `Auto-record/type: *${status(global.autoRecordType)}*\n` +
-        `Anti-call: *${antiCall.action}* (${antiCall.scope})`
+        `Anti-call: *${antiCallAction}* (${antiCall.scope})`
     )
 }
 
