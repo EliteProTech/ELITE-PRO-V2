@@ -7,6 +7,10 @@ global.ownerName = 'EliteProTech'
 global.botName = 'ELITE-PRO-V2'
 global.repo = 'https://github.com/EliteProTech/ELITE-PRO-V2'
 
+global.databaseConfig = {
+    mongodbUri: process.env.MONGODB_URI || ''
+}
+
 global.botMessage = {
     owner: 'This feature is for the Owner only.',
     admin: 'This feature is for group Admins only.',

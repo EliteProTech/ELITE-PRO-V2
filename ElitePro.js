@@ -8,7 +8,7 @@ import chalk from 'chalk'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { useMultiFileAuthState, makeCacheableSignalKeyStore, BufferJSON, DisconnectReason, Browsers, fetchLatestBaileysVersion } from '@whiskeysockets/baileys'
 import { smsg, makeWASocket, bind, sendNotification, getGroupMetadata } from './lib/myfunc.js'
-import { readDatabaseJson } from './lib/persistence.js'
+import { initializeDatabase, readDatabaseJson } from './lib/persistence.js'
 import { resumeScheduledTasks } from './lib/scheduler.js'
 import { suppressSignalLogs } from './lib/filter.js'
 
@@ -38,7 +38,7 @@ const defaultSettings = {
     autoTyping: environmentSettings.autoTyping ?? false,
     autoRecordType: environmentSettings.autoRecordType ?? false
 }
-{
+function applySavedSettings() {
     const savedValue = readDatabaseJson('settings.json', {})
     const saved = savedValue && typeof savedValue === 'object' && !Array.isArray(savedValue) ? savedValue : {}
     global.prefix = typeof saved.prefix === 'string' ? saved.prefix : defaultSettings.prefix
@@ -65,6 +65,8 @@ const defaultSettings = {
     global.autoRecordType = typeof saved.autoRecordType === 'boolean' ? saved.autoRecordType : defaultSettings.autoRecordType
 }
 
+applySavedSettings()
+
 export const plugins = new Map()
 export const eventHandlers = new Map()
 
@@ -74,6 +76,7 @@ const watchers = new Map()
 const pendingReloads = new Map()
 let pluginStartupComplete = false
 let eventStartupComplete = false
+let databaseInitialization
 
 const followedNewslettersRuntime = new Set()
 
@@ -637,6 +640,9 @@ async function start() {
     isConnecting = true
 
     try {
+        if (!databaseInitialization) databaseInitialization = initializeDatabase()
+        await databaseInitialization
+        applySavedSettings()
         await loadRuntime()
 
         if (EliteProTech) {
