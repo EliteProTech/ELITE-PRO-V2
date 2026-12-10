@@ -8,7 +8,8 @@ global.botName = 'ELITE-PRO-V2'
 global.repo = 'https://github.com/EliteProTech/ELITE-PRO-V2'
 
 global.databaseConfig = {
-    mongodbUri: process.env.MONGODB_URI || ''
+    mongodbUri: process.env.MONGODB_URI || '',
+    mongoDatabaseName: process.env.MONGODB_DATABASE || 'eliteprov2data'
 }
 
 global.botMessage = {
