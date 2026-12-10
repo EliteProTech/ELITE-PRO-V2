@@ -64,6 +64,8 @@ AUTO_READ=false
 AUTO_RECORDING=false
 AUTO_TYPING=false
 AUTO_RECORD_TYPE=false
+MONGODB_URI=your_mongodb_url
+MONGODB_DATABASE=eliteprov2data
 ```
 
 Set chatbot mode with `.chatbot dm`, `.chatbot group`, `.chatbot all`, `.chatbot mention`, or `.chatbot off`. `dm` answers in private chats, `group` answers every group message, `all` answers in DMs and groups, and `mention` answers in groups when the bot is mentioned or someone replies to a bot message. Quoted text is included as context.
