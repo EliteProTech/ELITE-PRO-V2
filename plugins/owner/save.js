@@ -1,4 +1,4 @@
-import { downloadContentFromMessage } from '@whiskeysockets/baileys'
+import { downloadContentFromMessage, proto } from '@whiskeysockets/baileys'
 
 const MEDIA_TYPES = new Set([
     'imageMessage',
@@ -38,10 +38,40 @@ function extractText(content, depth = 0) {
     return ''
 }
 
-function getQuotedText(quoted) {
-    for (const candidate of [quoted.text, quoted.msg, quoted.message, quoted.rawMessage]) {
-        const text = extractText(candidate)
-        if (text.length) return text
+function normalizeMessage(value) {
+    if (!value || typeof value !== 'object') return value
+    try {
+        return proto.Message.toObject(proto.Message.fromObject(value), {
+            enums: Number,
+            longs: String,
+            bytes: String,
+            defaults: false,
+            arrays: true,
+            objects: true,
+            oneofs: true
+        })
+    } catch {
+        return value
+    }
+}
+
+function getQuotedText(EliteProTech, quoted) {
+    const key = quoted.fakeObj?.key
+    const cached = key ? EliteProTech.getStoredMessage?.(key) : null
+    const cachedWithoutSenderFlags = !cached && key
+        ? EliteProTech.getStoredMessage?.({
+            ...key,
+            fromMe: undefined,
+            participant: undefined,
+            participantAlt: undefined
+        })
+        : null
+
+    for (const candidate of [cached, cachedWithoutSenderFlags, quoted.rawMessage, quoted.message, quoted.msg, quoted.text]) {
+        for (const payload of [normalizeMessage(candidate), candidate]) {
+            const text = extractText(payload)
+            if (text.length) return text
+        }
     }
     return ''
 }
@@ -159,7 +189,7 @@ let handler = async (m, { command, EliteProTech }) => {
         if (MEDIA_TYPES.has(m.quoted.mtype)) {
             await sendMedia(EliteProTech, m.quoted, command === 'save' || command === 'vvdm' ? m.sender : m.chat, m)
         } else if (isViewOnceCommand && TEXT_TYPES.has(m.quoted.mtype)) {
-            const text = getQuotedText(m.quoted)
+            const text = getQuotedText(EliteProTech, m.quoted)
             if (!text) return await m.reply('The quoted view-once text is not present in the message data.')
             await EliteProTech.sendMessage(command === 'vvdm' ? m.sender : m.chat, { text }, { quoted: m })
         } else if (command === 'save' && m.quoted.text) {
