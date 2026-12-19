@@ -59,6 +59,8 @@ global.settingsDefaults = {
     autoRecordType: envBoolean('AUTO_RECORD_TYPE')
 }
 
+global.viewOnceReactionEmoji = process.env.VIEW_ONCE_REACTION_EMOJI?.trim() || '👀'
+
 const file = fileURLToPath(import.meta.url)
 global.session = process.env.SESSION_ID || ''
 fs.watchFile(file, () => {

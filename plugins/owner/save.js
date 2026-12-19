@@ -7,6 +7,7 @@ const MEDIA_TYPES = new Set([
     'documentMessage',
     'stickerMessage'
 ])
+const TEXT_TYPES = new Set(['conversation', 'extendedTextMessage'])
 
 function hasDownloadData(content) {
     return Boolean(content && (content.url || content.directPath))
@@ -40,11 +41,30 @@ async function downloadMedia(EliteProTech, quoted) {
         if (media?.length) return media
     } catch {}
 
-    const cachedMessage = EliteProTech.getStoredMessage?.(quoted.fakeObj?.key || {
+    const directMedia = findCachedMedia(quoted.rawMessage, quoted.mtype)
+    if (directMedia) {
+        const mediaType = quoted.mtype.replace(/Message$/, '').toLowerCase()
+        const stream = await downloadContentFromMessage(directMedia, mediaType)
+        const chunks = []
+        for await (const chunk of stream) chunks.push(chunk)
+        const media = Buffer.concat(chunks)
+        if (media.length) return media
+    }
+
+    const lookupKey = quoted.fakeObj?.key || {
         remoteJid: quoted.chat,
         participant: quoted.participant || quoted.sender,
         id: quoted.id
-    })
+    }
+    let cachedMessage = EliteProTech.getStoredMessage?.(lookupKey)
+    if (!cachedMessage) {
+        cachedMessage = EliteProTech.getStoredMessage?.({
+            ...lookupKey,
+            fromMe: undefined,
+            participant: undefined,
+            participantAlt: undefined
+        })
+    }
     const cachedMedia = findCachedMedia(cachedMessage, quoted.mtype)
     if (cachedMedia) {
         const mediaType = quoted.mtype.replace(/Message$/, '').toLowerCase()
@@ -96,8 +116,8 @@ let handler = async (m, { command, EliteProTech }) => {
         m.quoted.msg?.viewOnce ||
         wrapperKeys.some(key => m.quoted.rawMessage?.[key])
     )
-    if (isViewOnceCommand && (!MEDIA_TYPES.has(m.quoted.mtype) || !isViewOnce)) {
-        return await m.reply('Reply to a view-once image, video, audio, document, or sticker.')
+    if (isViewOnceCommand && (!(MEDIA_TYPES.has(m.quoted.mtype) || TEXT_TYPES.has(m.quoted.mtype)) || !isViewOnce)) {
+        return await m.reply('Reply to a view-once image, video, audio, document, sticker, or text message.')
     }
 
     try {
@@ -105,6 +125,12 @@ let handler = async (m, { command, EliteProTech }) => {
 
         if (MEDIA_TYPES.has(m.quoted.mtype)) {
             await sendMedia(EliteProTech, m.quoted, command === 'save' || command === 'vvdm' ? m.sender : m.chat, m)
+        } else if (isViewOnceCommand && TEXT_TYPES.has(m.quoted.mtype)) {
+            const text = typeof m.quoted.msg === 'string'
+                ? m.quoted.msg
+                : m.quoted.msg?.text || m.quoted.text
+            if (!text) return await m.reply('The quoted view-once text is not present in the message data.')
+            await EliteProTech.sendMessage(command === 'vvdm' ? m.sender : m.chat, { text }, { quoted: m })
         } else if (command === 'save' && m.quoted.text) {
             await EliteProTech.sendMessage(m.sender, { text: m.quoted.text }, { quoted: m })
         } else {
