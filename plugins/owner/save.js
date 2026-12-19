@@ -13,6 +13,39 @@ function hasDownloadData(content) {
     return Boolean(content && (content.url || content.directPath))
 }
 
+function extractText(content, depth = 0) {
+    if (depth > 10 || content == null) return ''
+    if (typeof content === 'string') return content
+    if (typeof content !== 'object') return ''
+    if (typeof content.text === 'string' && content.text.length) return content.text
+    if (typeof content.conversation === 'string' && content.conversation.length) return content.conversation
+
+    for (const key of ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'viewOnceMessageV2Extension', 'documentWithCaptionMessage', 'editedMessage', 'deviceSentMessage']) {
+        const nested = content[key]?.message
+        if (nested) {
+            const text = extractText(nested, depth + 1)
+            if (text.length) return text
+        }
+    }
+
+    for (const key of ['extendedTextMessage', 'conversation']) {
+        if (content[key] !== undefined) {
+            const text = extractText(content[key], depth + 1)
+            if (text.length) return text
+        }
+    }
+
+    return ''
+}
+
+function getQuotedText(quoted) {
+    for (const candidate of [quoted.text, quoted.msg, quoted.message, quoted.rawMessage]) {
+        const text = extractText(candidate)
+        if (text.length) return text
+    }
+    return ''
+}
+
 function findCachedMedia(message, type) {
     let content = message
     const wrappers = [
@@ -126,9 +159,7 @@ let handler = async (m, { command, EliteProTech }) => {
         if (MEDIA_TYPES.has(m.quoted.mtype)) {
             await sendMedia(EliteProTech, m.quoted, command === 'save' || command === 'vvdm' ? m.sender : m.chat, m)
         } else if (isViewOnceCommand && TEXT_TYPES.has(m.quoted.mtype)) {
-            const text = typeof m.quoted.msg === 'string'
-                ? m.quoted.msg
-                : m.quoted.msg?.text || m.quoted.text
+            const text = getQuotedText(m.quoted)
             if (!text) return await m.reply('The quoted view-once text is not present in the message data.')
             await EliteProTech.sendMessage(command === 'vvdm' ? m.sender : m.chat, { text }, { quoted: m })
         } else if (command === 'save' && m.quoted.text) {
