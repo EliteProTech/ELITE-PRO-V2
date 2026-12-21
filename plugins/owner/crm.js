@@ -9,20 +9,6 @@ function containsField(value, wanted, depth = 0, visited = new WeakSet()) {
     return Object.values(value).some(child => containsField(child, wanted, depth + 1, visited))
 }
 
-function stripField(value, unwanted, depth = 0, visited = new WeakSet()) {
-    if (!value || typeof value !== 'object' || depth > 30 || visited.has(value)) return value
-    visited.add(value)
-    if (Array.isArray(value)) {
-        return value.map(item => stripField(item, unwanted, depth + 1, visited))
-    }
-    const cleaned = {}
-    for (const [key, child] of Object.entries(value)) {
-        if (key === unwanted) continue
-        cleaned[key] = stripField(child, unwanted, depth + 1, visited)
-    }
-    return cleaned
-}
-
 function makeRelayNodes(message, chat) {
     const nodes = []
     const has = name => containsField(message, name)
@@ -103,8 +89,7 @@ let handler = async (m, { EliteProTech, command }) => {
             if (containsField(exported.payloadObject, 'protocolMessage')) {
                 return await m.reply('Protocol-control messages cannot be re-sent.')
             }
-            const safePayload = stripField(exported.payloadObject, 'verificationMetadata')
-            const content = proto.Message.fromObject(safePayload)
+            const content = proto.Message.fromObject(exported.payloadObject)
             await EliteProTech.relayMessage(m.chat, content, {
                 additionalNodes: Array.isArray(exported.relayNodes) ? exported.relayNodes : []
             })
@@ -133,15 +118,13 @@ let handler = async (m, { EliteProTech, command }) => {
         if (containsField(payloadObject, 'protocolMessage')) {
             return await m.reply('Protocol-control messages cannot be exported.')
         }
-        const safePayload = stripField(payloadObject, 'verificationMetadata')
-
         const source = {
             fromMe: key?.fromMe === true,
             chat: key?.remoteJid || m.chat,
             messageId: key?.id || null
         }
-        const relayNodes = makeRelayNodes(safePayload, m.chat)
-        const output = Buffer.from(makeExportSource(safePayload, relayNodes, source), 'utf8')
+        const relayNodes = makeRelayNodes(payloadObject, m.chat)
+        const output = Buffer.from(makeExportSource(payloadObject, relayNodes, source), 'utf8')
         if (output.length > MAX_EXPORT_BYTES) {
             return await m.reply('That message is too large to export (maximum 5 MB).')
         }
