@@ -66,11 +66,12 @@ const isSafeLink = value => {
     }
 }
 
-let handler = async (m, { EliteProTech, text = '' }) => {
+let handler = async (m, { EliteProTech, text = '', command }) => {
     const query = String(text).trim()
+    const sendAsDocument = command === 'playdoc'
 
     if (!query) {
-        return m.reply(`*Usage:* ${global.prefix || '.'}play <song name or YouTube link>`)
+        return m.reply(`*Usage:* ${global.prefix || '.'}${command} <song name or YouTube link>`)
     }
     let video
 
@@ -178,15 +179,17 @@ let handler = async (m, { EliteProTech, text = '' }) => {
 
         const fileName = `${safeFileName(title)}.mp3`
 
-        return await EliteProTech.sendMessage(
-            m.chat,
-            {
+        return await EliteProTech.sendMessage(m.chat, sendAsDocument
+            ? {
+                document: audio,
+                mimetype: 'audio/mpeg',
+                fileName
+            }
+            : {
                 audio,
                 mimetype: 'audio/mpeg',
                 fileName
-            },
-            { quoted: m }
-        )
+            }, { quoted: m })
 
     } catch (error) {
         return m.reply(
@@ -198,6 +201,6 @@ let handler = async (m, { EliteProTech, text = '' }) => {
     }
 }
 
-handler.command = ['play', 'ytmp3', 'yta']
+handler.command = ['play', 'playdoc', 'ytmp3', 'yta']
 
 export default handler
