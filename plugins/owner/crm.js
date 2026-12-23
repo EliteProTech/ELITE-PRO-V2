@@ -1,4 +1,4 @@
-import { proto } from '@whiskeysockets/baileys'
+import { getBizNodeForMessage, proto } from '@whiskeysockets/baileys'
 
 const MAX_EXPORT_BYTES = 5 * 1024 * 1024
 
@@ -9,35 +9,9 @@ function containsField(value, wanted, depth = 0, visited = new WeakSet()) {
     return Object.values(value).some(child => containsField(child, wanted, depth + 1, visited))
 }
 
-function makeRelayNodes(message, chat) {
-    const nodes = []
-    const has = name => containsField(message, name)
-
-    if (has('buttonsMessage') || has('interactiveMessage') || has('carouselMessage')) {
-        nodes.push({
-            tag: 'biz',
-            attrs: {},
-            content: [{
-                tag: 'interactive',
-                attrs: { type: 'native_flow', v: '1' },
-                content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }]
-            }]
-        })
-    }
-
-    if (has('listMessage')) {
-        nodes.push({
-            tag: 'biz',
-            attrs: {},
-            content: [{ tag: 'list', attrs: { v: '2', type: 'product_list' } }]
-        })
-    }
-
-    if (nodes.length && !chat.endsWith('@g.us')) {
-        nodes.push({ tag: 'bot', attrs: { biz_bot: '1' } })
-    }
-
-    return nodes
+function makeRelayNodes(message) {
+    const bizNode = getBizNodeForMessage(message)
+    return bizNode ? [bizNode] : []
 }
 
 function makeExportSource(payload, relayNodes, source) {
@@ -90,9 +64,12 @@ let handler = async (m, { EliteProTech, command }) => {
                 return await m.reply('Protocol-control messages cannot be re-sent.')
             }
             const content = proto.Message.fromObject(exported.payloadObject)
-            await EliteProTech.relayMessage(m.chat, content, {
-                additionalNodes: Array.isArray(exported.relayNodes) ? exported.relayNodes : []
-            })
+            const savedNodes = Array.isArray(exported.relayNodes) ? exported.relayNodes : []
+            const bizNode = getBizNodeForMessage(content)
+            const additionalNodes = savedNodes.filter(node => node?.tag !== 'biz' && node?.tag !== 'bot')
+            if (bizNode) additionalNodes.push(bizNode)
+
+            await EliteProTech.relayMessage(m.chat, content, { additionalNodes })
             return await EliteProTech.sendMessage(m.chat, {
                 react: { text: '✅', key: m.key }
             })
@@ -123,7 +100,7 @@ let handler = async (m, { EliteProTech, command }) => {
             chat: key?.remoteJid || m.chat,
             messageId: key?.id || null
         }
-        const relayNodes = makeRelayNodes(payloadObject, m.chat)
+        const relayNodes = makeRelayNodes(payloadObject)
         const output = Buffer.from(makeExportSource(payloadObject, relayNodes, source), 'utf8')
         if (output.length > MAX_EXPORT_BYTES) {
             return await m.reply('That message is too large to export (maximum 5 MB).')
