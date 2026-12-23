@@ -9,7 +9,39 @@ function containsField(value, wanted, depth = 0, visited = new WeakSet()) {
     return Object.values(value).some(child => containsField(child, wanted, depth + 1, visited))
 }
 
+function firstNativeFlowButtonName(message) {
+    let current = message
+    const wrappers = [
+        'ephemeralMessage',
+        'viewOnceMessage',
+        'viewOnceMessageV2',
+        'viewOnceMessageV2Extension',
+        'documentWithCaptionMessage',
+        'deviceSentMessage'
+    ]
+
+    for (let depth = 0; current && depth < 10; depth++) {
+        const name = current.interactiveMessage?.nativeFlowMessage?.buttons?.[0]?.name
+        if (name) return name
+        const wrapper = wrappers.find(key => current[key]?.message)
+        if (!wrapper) break
+        current = current[wrapper].message
+    }
+
+    return undefined
+}
+
 function makeRelayNodes(message) {
+    const firstButtonName = firstNativeFlowButtonName(message)
+    if (firstButtonName === 'review_and_pay' || firstButtonName === 'payment_info') {
+        return [{
+            tag: 'biz',
+            attrs: {
+                native_flow_name: firstButtonName === 'review_and_pay' ? 'order_details' : firstButtonName
+            }
+        }]
+    }
+
     const bizNode = getBizNodeForMessage(message)
     return bizNode ? [bizNode] : []
 }
@@ -65,9 +97,8 @@ let handler = async (m, { EliteProTech, command }) => {
             }
             const content = proto.Message.fromObject(exported.payloadObject)
             const savedNodes = Array.isArray(exported.relayNodes) ? exported.relayNodes : []
-            const bizNode = getBizNodeForMessage(content)
             const additionalNodes = savedNodes.filter(node => node?.tag !== 'biz' && node?.tag !== 'bot')
-            if (bizNode) additionalNodes.push(bizNode)
+            additionalNodes.push(...makeRelayNodes(content))
 
             await EliteProTech.relayMessage(m.chat, content, { additionalNodes })
             return await EliteProTech.sendMessage(m.chat, {
@@ -79,7 +110,17 @@ let handler = async (m, { EliteProTech, command }) => {
         if (!quoted) return await m.reply('Reply to the message you want to export with .getmsg.')
 
         const key = quoted.fakeObj?.key
-        const original = EliteProTech.getStoredMessage?.(key) || quoted.rawMessage || quoted.fakeObj?.rawMessage || quoted.message || quoted.fakeObj?.message
+        let original = key ? EliteProTech.getStoredMessage?.(key) : null
+        if (!original && key) {
+            original = EliteProTech.getStoredMessage?.({
+                ...key,
+                fromMe: undefined,
+                participant: undefined,
+                participantAlt: undefined
+            })
+        }
+        const captureSource = original ? 'message-cache' : 'quoted-message'
+        original = original || quoted.rawMessage || quoted.fakeObj?.rawMessage || quoted.message || quoted.fakeObj?.message
         if (!original) return await m.reply('Quoted message data is unavailable in the message cache.')
 
         const payloadObject = proto.Message.toObject(proto.Message.fromObject(original), {
@@ -98,7 +139,8 @@ let handler = async (m, { EliteProTech, command }) => {
         const source = {
             fromMe: key?.fromMe === true,
             chat: key?.remoteJid || m.chat,
-            messageId: key?.id || null
+            messageId: key?.id || null,
+            captureSource
         }
         const relayNodes = makeRelayNodes(payloadObject)
         const output = Buffer.from(makeExportSource(payloadObject, relayNodes, source), 'utf8')
