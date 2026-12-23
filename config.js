@@ -49,6 +49,7 @@ const envChoice = (name, choices, fallback) => {
 global.settingsDefaults = {
     chatbotMode: envChoice('CHATBOT_MODE', ['off', 'dm', 'group', 'all', 'mention'], 'off'),
     autoViewStatus: envBoolean('AUTO_VIEW_STATUS'),
+    autoViewOnce: envBoolean('AUTO_VIEW_ONCE'),
     autoLikeStatus: envBoolean('AUTO_LIKE_STATUS'),
     autoLikeStatusEmojis: envEmojis('AUTO_LIKE_STATUS_EMOJIS', ['💚']),
     autoReact: envBoolean('AUTO_REACT'),

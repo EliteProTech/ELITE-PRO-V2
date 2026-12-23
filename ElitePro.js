@@ -27,6 +27,7 @@ const defaultSettings = {
     mode: 'self',
     chatbotMode: environmentSettings.chatbotMode || 'off',
     autoViewStatus: environmentSettings.autoViewStatus ?? false,
+    autoViewOnce: environmentSettings.autoViewOnce ?? false,
     autoLikeStatus: environmentSettings.autoLikeStatus ?? false,
     autoLikeStatusEmojis: environmentSettings.autoLikeStatusEmojis || ['💚'],
     autoReact: environmentSettings.autoReact ?? false,
@@ -49,6 +50,7 @@ function applySavedSettings() {
             ? (saved.chatbotEnabled ? 'all' : 'off')
             : defaultSettings.chatbotMode
     global.autoViewStatus = typeof saved.autoViewStatus === 'boolean' ? saved.autoViewStatus : defaultSettings.autoViewStatus
+    global.autoViewOnce = typeof saved.autoViewOnce === 'boolean' ? saved.autoViewOnce : defaultSettings.autoViewOnce
     global.autoLikeStatus = typeof saved.autoLikeStatus === 'boolean' ? saved.autoLikeStatus : defaultSettings.autoLikeStatus
     global.autoLikeStatusEmojis = Array.isArray(saved.autoLikeStatusEmojis) && saved.autoLikeStatusEmojis.length
         ? saved.autoLikeStatusEmojis.map(String).filter(Boolean)
