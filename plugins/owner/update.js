@@ -83,9 +83,7 @@ const reloadRuntimeFiles = async files => {
 
     if (pluginsChanged) await reloadPlugins()
     if (eventsChanged) await reloadEvents()
-    for (const file of librariesChanged) console.log(`[LIB] Updated ${file}. Restart required to apply changes.`)
-
-    const restartRequired = changed.some(file =>
+    const restartRequired = librariesChanged.length > 0 || changed.some(file =>
         file === 'index.js' ||
         file === 'ElitePro.js' ||
         file === 'config.js' ||
@@ -299,9 +297,9 @@ const formatUpdateResult = async result => {
     if (runtime.pluginsChanged) reloaded.push('plugins')
     if (runtime.eventsChanged) reloaded.push('events')
 
-    const runtimeMessage = reloaded.length
-        ? `Reloaded: *${reloaded.join(' and ')}*.\n`
-        : ''
+    const runtimeMessage = runtime.restartRequired
+        ? 'Restarting the bot to apply changes.'
+        : reloaded.length ? `Reloaded: *${reloaded.join(' and ')}*.` : ''
     const details = [runtimeMessage.trim()].filter(Boolean).join('\n')
     return {
         text: `*Update complete*\n\n${result.text}${details ? `\n\n${details}` : ''}`,
