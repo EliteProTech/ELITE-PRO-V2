@@ -8,7 +8,7 @@ import chalk from 'chalk'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { useMultiFileAuthState, makeCacheableSignalKeyStore, BufferJSON, DisconnectReason, Browsers, fetchLatestBaileysVersion } from '@whiskeysockets/baileys'
 import { smsg, makeWASocket, bind, sendNotification, getGroupMetadata } from './lib/myfunc.js'
-import { initializeDatabase, readDatabaseJson } from './lib/persistence.js'
+import { closeDatabase, initializeDatabase, readDatabaseJson } from './lib/persistence.js'
 import { resumeScheduledTasks } from './lib/scheduler.js'
 import { suppressSignalLogs } from './lib/filter.js'
 
@@ -28,6 +28,7 @@ const defaultSettings = {
     chatbotMode: environmentSettings.chatbotMode || 'off',
     autoViewStatus: environmentSettings.autoViewStatus ?? false,
     autoViewOnce: environmentSettings.autoViewOnce ?? false,
+    autoViewOnceDestination: 'dm',
     autoLikeStatus: environmentSettings.autoLikeStatus ?? false,
     autoLikeStatusEmojis: environmentSettings.autoLikeStatusEmojis || ['💚'],
     autoReact: environmentSettings.autoReact ?? false,
@@ -51,6 +52,9 @@ function applySavedSettings() {
             : defaultSettings.chatbotMode
     global.autoViewStatus = typeof saved.autoViewStatus === 'boolean' ? saved.autoViewStatus : defaultSettings.autoViewStatus
     global.autoViewOnce = typeof saved.autoViewOnce === 'boolean' ? saved.autoViewOnce : defaultSettings.autoViewOnce
+    global.autoViewOnceDestination = ['dm', 'chat'].includes(saved.autoViewOnceDestination)
+        ? saved.autoViewOnceDestination
+        : defaultSettings.autoViewOnceDestination
     global.autoLikeStatus = typeof saved.autoLikeStatus === 'boolean' ? saved.autoLikeStatus : defaultSettings.autoLikeStatus
     global.autoLikeStatusEmojis = Array.isArray(saved.autoLikeStatusEmojis) && saved.autoLikeStatusEmojis.length
         ? saved.autoLikeStatusEmojis.map(String).filter(Boolean)
@@ -258,12 +262,17 @@ export function wireEventDispatchers(EliteProTech) {
         wiredEventNames.add(name)
         EliteProTech.ev.on(name, async (data) => {
             if (name === 'messages.upsert') {
-                const messages = (data.messages || []).filter(raw => hasMessageContent(raw) && acceptMessage(raw))
+                const rawMessages = data.messages || []
+                const messages = []
+                for (const raw of rawMessages) {
+                    if (hasMessageContent(raw) && acceptMessage(raw)) messages.push(raw)
+                }
                 if (!messages.length) return
                 data = { ...data, messages }
             }
-            for (const handler of eventHandlers.values()) {
+            for (const [file, handler] of eventHandlers) {
                 if (!handlerEventNames(handler).includes(name)) continue
+                if (typeof handler.shouldHandle === 'function' && !handler.shouldHandle(EliteProTech, name, data)) continue
                 try {
                     await handler(EliteProTech, data)
                 } catch (e) {
@@ -275,14 +284,19 @@ export function wireEventDispatchers(EliteProTech) {
 }
 
 function watch(dir, loadFn, unloadFn) {
-    if (watchers.has(dir)) return
-    watchers.set(dir, fs.watch(dir, (_, filename) => {
+    if (watchers.has(dir) || !fs.existsSync(dir)) return
+    const watcher = fs.watch(dir, (_, filename) => {
         if (!filename) return
         const file = path.join(dir, filename)
-        if (fs.existsSync(file) && fs.statSync(file).isDirectory()) {
-            watch(file, loadFn, unloadFn)
-            return
+        if (fs.existsSync(file)) {
+            try {
+                if (fs.statSync(file).isDirectory()) {
+                    watch(file, loadFn, unloadFn)
+                    return
+                }
+            } catch {}
         }
+        if (!fs.existsSync(file)) closeWatchersUnder(file)
         if (!filename.endsWith('.js')) return
         if (pendingReloads.has(file)) clearTimeout(pendingReloads.get(file))
         pendingReloads.set(file, setTimeout(async () => {
@@ -290,10 +304,32 @@ function watch(dir, loadFn, unloadFn) {
             if (fs.existsSync(file)) await loadFn(file)
             else await unloadFn(file)
         }, 200))
-    }))
+    })
+    watchers.set(dir, watcher)
+    watcher.on('error', () => closeWatchersUnder(dir))
+    watcher.on('close', () => {
+        if (watchers.get(dir) === watcher) watchers.delete(dir)
+    })
     for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
         if (item.isDirectory()) watch(path.join(dir, item.name), loadFn, unloadFn)
     }
+}
+
+function closeWatchersUnder(dir) {
+    const target = path.resolve(dir)
+    for (const [watchedDir, watcher] of watchers) {
+        const resolved = path.resolve(watchedDir)
+        if (resolved !== target && !resolved.startsWith(`${target}${path.sep}`)) continue
+        watchers.delete(watchedDir)
+        watcher.close()
+    }
+}
+
+function closeRuntimeWatchers() {
+    for (const timer of pendingReloads.values()) clearTimeout(timer)
+    pendingReloads.clear()
+    for (const watcher of watchers.values()) watcher.close()
+    watchers.clear()
 }
 
 function extractCommandFromMessage(m) {
@@ -643,7 +679,12 @@ async function start() {
 
     try {
         if (!databaseInitialization) databaseInitialization = initializeDatabase()
-        await databaseInitialization
+        try {
+            await databaseInitialization
+        } catch (error) {
+            databaseInitialization = null
+            throw error
+        }
         applySavedSettings()
         await loadRuntime()
 
@@ -773,7 +814,10 @@ async function start() {
             }
 
             for (const raw of messages) {
-                if (!hasMessageContent(raw) || !isLikelyFreshMessage(raw) || !acceptMessage(raw)) continue
+                const hasContent = hasMessageContent(raw)
+                const fresh = hasContent && isLikelyFreshMessage(raw)
+                const accepted = fresh && acceptMessage(raw)
+                if (!accepted) continue
                 setImmediate(async () => {
                     try {
                         let message = raw
@@ -800,7 +844,6 @@ async function start() {
                 lastDisconnect?.error?.cause?.message,
                 lastDisconnect?.error?.cause?.data?.message
             ].filter(Boolean).join(' ')
-
             if (connection === 'open') {
                 if (socketOpened) return
                 socketOpened = true
@@ -929,37 +972,45 @@ export function requestRestart() {
         process.send('restart')
         return
     }
-    process.exit(0)
+    void shutdown()
 }
 
 const isLoggedOutDisconnect = statusCode => Number(statusCode) === Number(DisconnectReason.loggedOut)
 
 const shutdown = async () => {
+    closeRuntimeWatchers()
     try {
         if (reconnectTimer) clearTimeout(reconnectTimer)
         if (reconnectStabilityTimer) clearTimeout(reconnectStabilityTimer)
         EliteProTech?.ev.removeAllListeners()
         EliteProTech?.ws?.close?.()
+    } catch {}
+    try {
+        await closeDatabase()
     } catch {}
     process.exit(0)
 }
 
 let fatalErrorInProgress = false
-function exitAfterFatalError(label, error) {
+async function exitAfterFatalError(label, error) {
     if (fatalErrorInProgress) return
     fatalErrorInProgress = true
     console.error(`[${label}] Fatal process error; exiting so the supervisor can restart safely:`, error)
     try {
+        closeRuntimeWatchers()
         if (reconnectTimer) clearTimeout(reconnectTimer)
         if (reconnectStabilityTimer) clearTimeout(reconnectStabilityTimer)
         EliteProTech?.ev.removeAllListeners()
         EliteProTech?.ws?.close?.()
     } catch {}
+    try {
+        await closeDatabase()
+    } catch {}
     process.exit(1)
 }
 
-process.on('unhandledRejection', error => exitAfterFatalError('UNHANDLED', error))
-process.on('uncaughtException', error => exitAfterFatalError('UNCAUGHT', error))
+process.on('unhandledRejection', error => { void exitAfterFatalError('UNHANDLED', error) })
+process.on('uncaughtException', error => { void exitAfterFatalError('UNCAUGHT', error) })
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)
 

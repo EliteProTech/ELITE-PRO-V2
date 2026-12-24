@@ -42,7 +42,9 @@ let handler = async (m, { EliteProTech, args, text, command }) => {
             `Welcome: *${settings.welcome ? 'ON' : 'OFF'}*\n` +
             `Goodbye: *${settings.goodbye ? 'ON' : 'OFF'}*\n` +
             `Anti-link: *${settings.antiLink}*\n` +
+            `Anti-channel: *${settings.antiChannel}*\n` +
             `Anti-group-status: *${settings.antiGroupStatus}*\n\n` +
+            `Join captcha: *${settings.captchaVerification ? `ON (${Math.ceil(settings.captchaTimeoutMs / 60000)} min)` : 'OFF'}*\n\n` +
             `Anti-bot commands: *${settings.antiBot}*\n` +
             `Anti-badword: *${settings.antiBadWord}* (${settings.badWords.length} word${settings.badWords.length === 1 ? '' : 's'})\n` +
             `Group event notices: *${settings.antiGroupEvents ? 'ON' : 'OFF'}*\n\n` +
@@ -50,6 +52,9 @@ let handler = async (m, { EliteProTech, args, text, command }) => {
             `${global.prefix || ''}group open | close\n\n` +
             `Anti-link modes:\n` +
             `${global.prefix || ''}antilink off | delete | warn | deletewarn | warnkick | deletekick | deletewarnkick [warning limit]\n\n` +
+            `${global.prefix || ''}antichannel off | delete | warn | deletewarn | kick | warnkick [warning limit]\n` +
+            `${global.prefix || ''}captcha on [timeout] | off\n` +
+            `Members reply to the captcha message with the answer.\n\n` +
             `${global.prefix || ''}antigroupstatus off | delete | warn | warnkick | kick [warning limit]\n\n` +
             `${global.prefix || ''}antibot off | delete | warn | deletewarn | warnkick | deletewarnkick | kick [warning limit]\n` +
             `${global.prefix || ''}antibadword off | delete | warn | deletewarn | warnkick | deletewarnkick | kick [warning limit]\n` +
@@ -72,6 +77,27 @@ let handler = async (m, { EliteProTech, args, text, command }) => {
         if (!Number.isInteger(limit) || limit < 1 || limit > 10) return await m.reply('Warning limit must be from 1 to 10.')
         updateGroupSettings(m.chat, { antiLink: mode, antiLinkLimit: limit, antiLinkUsers: {} })
         return await m.reply(`Anti-link mode set to *${mode}*${mode.includes('kick') && mode.includes('warn') ? ` with a *${limit}* warning limit` : ''}.`)
+    }
+
+    if (command === 'antichannel') {
+        const modes = new Set(['off', 'delete', 'warn', 'deletewarn', 'kick', 'warnkick'])
+        const mode = args[0]?.toLowerCase()
+        if (!modes.has(mode)) {
+            return await m.reply(`Usage: ${global.prefix || ''}antichannel off | delete | warn | deletewarn | kick | warnkick [warning limit]`)
+        }
+        const limit = args[1] === undefined ? settings.antiChannelLimit : Number.parseInt(args[1], 10)
+        if (!Number.isInteger(limit) || limit < 1 || limit > 10) {
+            return await m.reply('Warning limit must be from 1 to 10.')
+        }
+        if (['delete', 'deletewarn', 'kick', 'warnkick'].includes(mode) && !m.isBotAdmin) {
+            return await m.reply(global.botMessage.isBotAdmin)
+        }
+        updateGroupSettings(m.chat, {
+            antiChannel: mode,
+            antiChannelLimit: limit,
+            antiChannelUsers: {}
+        })
+        return await m.reply(`Anti-channel mode set to *${mode}*${mode.includes('warn') ? ` with a *${limit}* warning limit` : ''}.`)
     }
 
     if (command === 'antigroupstatus' || command === 'antistatus') {
@@ -160,7 +186,7 @@ let handler = async (m, { EliteProTech, args, text, command }) => {
     await m.reply(`${command === 'setwelcome' ? 'Welcome' : 'Goodbye'} message updated.`)
 }
 
-handler.command = ['antilink', 'antigroupstatus', 'antistatus', 'antibot', 'antibadword', 'badword', 'antigroup', 'welcome', 'goodbye', 'setwelcome', 'setgoodbye', 'groupsettings', 'gsettings']
+handler.command = ['antilink', 'antichannel', 'antigroupstatus', 'antistatus', 'antibot', 'antibadword', 'badword', 'antigroup', 'welcome', 'goodbye', 'setwelcome', 'setgoodbye', 'groupsettings', 'gsettings']
 handler.group = true
 handler.admin = true
 handler.ownerBypassAdmin = true

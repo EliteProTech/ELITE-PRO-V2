@@ -5,6 +5,7 @@ const MEDIA_TYPES = new Set([
     'documentMessage',
     'stickerMessage'
 ])
+const MESSAGE_TYPES = ['conversation', 'extendedTextMessage', ...MEDIA_TYPES]
 
 function getNestedQuotedMessage(EliteProTech, storedMessage) {
     if (!storedMessage || typeof storedMessage !== 'object') return null
@@ -13,7 +14,7 @@ function getNestedQuotedMessage(EliteProTech, storedMessage) {
         const nested = content?.contextInfo?.quotedMessage
         if (!nested || typeof nested !== 'object') continue
 
-        const mtype = Object.keys(nested).find(key => key === 'conversation' || key.endsWith('Message'))
+        const mtype = MESSAGE_TYPES.find(key => Object.hasOwn(nested, key))
         if (!mtype) return null
 
         const msg = nested[mtype]
