@@ -31,7 +31,7 @@ function isTrustedDownloadUrl(value) {
 }
 
 function qualityHeight(result) {
-    return Number(String(result?.quality || '').match(/\b(360|480)p\b/i)?.[1]) || 0
+    return Number(String(result?.quality || '').match(/\b(360)p\b/i)?.[1]) || 0
 }
 
 function apiError(data, fallback) {
@@ -42,19 +42,13 @@ function apiError(data, fallback) {
 }
 
 let handler = async (m, { text = '', command, EliteProTech }) => {
-    const parts = String(text).trim().split(/\s+/).filter(Boolean)
-    const qualityIndex = parts.findIndex(part => /^(?:360|480)p?$/i.test(part))
-    const requestedQuality = qualityIndex >= 0 ? parts[qualityIndex].replace(/p$/i, '') : '480'
-    const url = parts.filter((_, index) => index !== qualityIndex).join(' ')
+    const url = String(text).trim()
 
     if (!url) {
-        return await m.reply(`Usage: ${global.prefix || '.'}${command} <Facebook video link> [360|480]`)
+        return await m.reply(`Usage: ${global.prefix || '.'}${command} <Facebook video link>`)
     }
     if (!isFacebookUrl(url)) {
         return await m.reply('Send a valid HTTPS Facebook video or Reel link.')
-    }
-    if (!['360', '480'].includes(requestedQuality)) {
-        return await m.reply(`Choose 360 or 480 quality.\nUsage: ${global.prefix || '.'}${command} <Facebook video link> [360|480]`)
     }
 
     try {
@@ -69,12 +63,9 @@ let handler = async (m, { text = '', command, EliteProTech }) => {
             return await m.reply(`Facebook download failed: ${apiError(data, `HTTP ${response.status}`)}`)
         }
 
-        const available = data.results.filter(result => [360, 480].includes(qualityHeight(result)))
-        const selected = available.find(result => qualityHeight(result) === Number(requestedQuality)) ||
-            (requestedQuality === '480' ? available.find(result => qualityHeight(result) === 360) : null)
+        const selected = data.results.find(result => qualityHeight(result) === 360 && isTrustedDownloadUrl(result.url))
         if (!selected?.url || !isTrustedDownloadUrl(selected.url)) {
-            const choices = requestedQuality === '480' ? '480p or 360p' : '360p'
-            return await m.reply(`That Facebook video has no safe ${choices} download option.`)
+            return await m.reply('That Facebook video has no supported 360p download option.')
         }
 
         return await EliteProTech.sendMessage(m.chat, {

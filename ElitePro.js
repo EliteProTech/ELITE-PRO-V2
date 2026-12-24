@@ -638,9 +638,7 @@ function disableReconnectForLogout(message = 'Device logged out. Delete the sess
 
 function getReconnectDelay(statusCode, errorMessage = '') {
     if (statusCode === DisconnectReason.restartRequired) return 1000
-
     let base
-
     if (statusCode === DisconnectReason.connectionClosed) {
         base = 5000
     } else if (statusCode === DisconnectReason.unavailableService) {

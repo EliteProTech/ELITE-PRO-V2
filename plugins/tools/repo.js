@@ -50,7 +50,7 @@ let handler = async (m, { EliteProTech }) => {
         `GitHub: ${REPO_URL}\n\n` +
         `${counts}\n\n` +
         `Please fork and star the repo. Your support keeps the bot alive.\n\n` +
-        `*Deploy in 2 mins: Fork, Star, Pair to WhatsApp, Deploy on host.eliteprotech.site*\n\n` +
+        `*Deploy in 2 mins: Fork, Star, Pair to WhatsApp, Deploy now on host.eliteprotech.site*\n\n` +
         `*Created by EliteProTech Team*`
 
     await EliteProTech.sendMessage(m.chat, { image, caption: text }, { quoted: m })
