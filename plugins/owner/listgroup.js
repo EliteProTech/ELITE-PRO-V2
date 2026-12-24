@@ -42,7 +42,7 @@ let handler = async (m, { EliteProTech }) => {
     }
 }
 
-handler.command = ['listgroup', 'groups']
+handler.command = ['listgroup', 'grouplist', 'listgroups', 'groups']
 handler.owner = true
 
 export default handler
