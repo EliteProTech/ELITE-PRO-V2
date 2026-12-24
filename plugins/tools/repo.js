@@ -43,14 +43,14 @@ let handler = async (m, { EliteProTech }) => {
         : fs.readFileSync(FALLBACK_IMAGE_PATH)
 
     const counts = stars !== null && forks !== null
-        ? `⭐ Stars: ${stars.toLocaleString()}\n🍴 Forks: ${forks.toLocaleString()}`
+        ? `⭐ Stars: ${stars.toLocaleString()} 🍴 Forks: ${forks.toLocaleString()}`
         : '⭐ Stars and forks: unavailable right now'
 
     const text = `*ELITE-PRO-V2 Official Repo*\n\n` +
         `GitHub: ${REPO_URL}\n\n` +
         `${counts}\n\n` +
         `Please fork and star the repo. Your support keeps the bot alive.\n\n` +
-        `*Deploy in 2 mins:* Fork, Star, Deploy, Pair to WhatsApp on host.eliteprotech.site\n\n` +
+        `*Deploy in 2 mins: Fork, Star, Pair to WhatsApp, Deploy on host.eliteprotech.site*\n\n` +
         `*Created by EliteProTech Team*`
 
     await EliteProTech.sendMessage(m.chat, { image, caption: text }, { quoted: m })
