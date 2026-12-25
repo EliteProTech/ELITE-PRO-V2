@@ -71,7 +71,7 @@ let handler = async (m, { text = '', command, EliteProTech }) => {
         return await EliteProTech.sendMessage(m.chat, {
             video: { url: selected.url },
             mimetype: 'video/mp4',
-            caption: `📹 Facebook video · ${qualityHeight(selected)}p`
+            caption: `📹Successfully downloaded Facebook video`
         }, { quoted: m })
     } catch (error) {
         return await m.reply(`Facebook download failed: ${apiError(error.response?.data, error.message || 'Unable to reach the Facebook download service.')}`)
