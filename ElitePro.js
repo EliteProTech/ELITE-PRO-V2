@@ -274,7 +274,7 @@ export function wireEventDispatchers(EliteProTech) {
                 if (!handlerEventNames(handler).includes(name)) continue
                 if (typeof handler.shouldHandle === 'function' && !handler.shouldHandle(EliteProTech, name, data)) continue
                 try {
-                    await handler(EliteProTech, data)
+                    await handler(EliteProTech, data, name)
                 } catch (e) {
                     console.error(`[EVENT] Error in handler for ${name}:`, e)
                 }
