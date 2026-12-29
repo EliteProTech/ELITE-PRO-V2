@@ -381,6 +381,7 @@ export default async function handleMessage(EliteProTech, m) {
     let commandName = 'non-command'
     const dispatchStartedAt = Date.now()
     try {
+        if (m?.fromMe && EliteProTech.isBotGeneratedMessage?.(m.key)) return
         const { body, isButtonResponse } = extractCommandFromMessage(m)
         if (!body) return
         m.text = body

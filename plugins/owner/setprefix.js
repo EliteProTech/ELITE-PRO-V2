@@ -4,7 +4,7 @@ let handler = async (m, { text }) => {
     const value = text.trim()
 
     if (!value) {
-        return await m.reply(`Current prefix: *${global.prefix || 'none'}*\n\nUsage: ${global.prefix || ''}setprefix <prefix>\nUse \`none\` for no prefix.`)
+        return await m.reply(`Current prefix: ${global.prefix || 'none'}\n\nUsage: ${global.prefix || ''}setprefix <prefix>\nUse \`none\` for no prefix.`)
     }
 
     const prefix = value.toLowerCase() === 'none' ? '' : value
@@ -17,7 +17,7 @@ let handler = async (m, { text }) => {
     settings.prefix = prefix
     writeDatabaseJson('settings.json', settings)
 
-    await m.reply(`Prefix set to *${prefix || 'none'}*`)
+    await m.reply(`Prefix set to ${prefix || 'none'}`)
 }
 
 handler.command = ['setprefix']
