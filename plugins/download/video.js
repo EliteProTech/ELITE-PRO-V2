@@ -99,14 +99,15 @@ let handler = async (m, { text = '', command, EliteProTech }) => {
         if (response.status < 200 || response.status >= 300 || data?.status !== true || !result) {
             return m.reply(`YouTube video download failed: ${apiError(data, `HTTP ${response.status}`)}`)
         }
-        if (String(result.format || result.ext).toLowerCase() !== 'mp4' || !isSafeDownloadUrl(result.download_url)) {
+        const downloadUrl = result.downloadUrl || result.download_url
+        if (String(result.type || result.format || result.ext).toLowerCase() !== 'mp4' || !isSafeDownloadUrl(downloadUrl)) {
             return m.reply('The download service did not return a valid MP4 link.')
         }
 
         const title = String(result.title || video.title || '').trim().slice(0, 1000)
         const thumbnail = result.thumbnail || video.thumbnail
         const duration = typeof result.duration === 'number'
-            ? video.timestamp || `${result.duration}s`
+            ? `${Math.floor(result.duration / 60)}:${String(result.duration % 60).padStart(2, '0')}`
             : result.duration || video.timestamp || 'Unknown'
         const details = [
             `Channel: ${video.author?.name || 'Unknown'}`,
@@ -130,7 +131,7 @@ let handler = async (m, { text = '', command, EliteProTech }) => {
         }
 
         return await EliteProTech.sendMessage(m.chat, {
-            video: { url: result.download_url },
+            video: { url: downloadUrl },
             mimetype: 'video/mp4',
             ...(title ? { caption: title } : {})
         }, { quoted: m })
