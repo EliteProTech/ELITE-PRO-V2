@@ -245,9 +245,12 @@ export async function reloadEvents() {
     for (const file of files) {
         await loadEventFile(file)
     }
+    if (eventDispatcherSocket) wireEventDispatchers(eventDispatcherSocket)
 }
 
-const wiredEventNames = new Set()
+let wiredEventSocket = null
+let wiredEventNames = new Set()
+let eventDispatcherSocket = null
 
 function handlerEventNames(handler) {
     if (!handler.on) return []
@@ -255,7 +258,11 @@ function handlerEventNames(handler) {
 }
 
 export function wireEventDispatchers(EliteProTech) {
-    wiredEventNames.clear()
+    if (wiredEventSocket !== EliteProTech) {
+        wiredEventSocket = EliteProTech
+        eventDispatcherSocket = EliteProTech
+        wiredEventNames = new Set()
+    }
     const names = new Set([...eventHandlers.values()].flatMap(handlerEventNames))
     for (const name of names) {
         if (wiredEventNames.has(name)) continue
@@ -272,8 +279,8 @@ export function wireEventDispatchers(EliteProTech) {
             }
             for (const [file, handler] of eventHandlers) {
                 if (!handlerEventNames(handler).includes(name)) continue
-                if (typeof handler.shouldHandle === 'function' && !handler.shouldHandle(EliteProTech, name, data)) continue
                 try {
+                    if (typeof handler.shouldHandle === 'function' && !handler.shouldHandle(EliteProTech, name, data)) continue
                     await handler(EliteProTech, data, name)
                 } catch (e) {
                     console.error(`[EVENT] Error in handler for ${name}:`, e)

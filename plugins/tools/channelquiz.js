@@ -1,4 +1,3 @@
-import { generateWAMessageFromContent } from '@whiskeysockets/baileys'
 import { resolveNewsletterInvite } from '../../lib/newsletter.js'
 
 function parseChannelTarget(value) {
@@ -37,19 +36,13 @@ const handler = async (m, { EliteProTech, text = '' }) => {
 
     try {
         const channelJid = target.jid || await resolveNewsletterInvite(EliteProTech, target.inviteCode)
-        const message = generateWAMessageFromContent(channelJid, {
-            pollCreationMessageV5: {
+        const message = await EliteProTech.sendMessage(channelJid, {
+            poll: {
                 name: question,
-                options: options.map(optionName => ({ optionName })),
-                selectableOptionsCount: 1,
-                pollType: 1,
-                correctAnswer: { optionName: correctOption },
-                shuffleOptions: false
+                values: options,
+                selectableCount: 1,
+                correctAnswer: correctOption
             }
-        }, { userJid: EliteProTech.user.id })
-
-        await EliteProTech.relayMessage(channelJid, message.message, {
-            messageId: message.key.id
         })
         return m.reply(`Channel quiz sent.\nChannel: ${channelJid}\nMessage ID: ${message.key.id}`)
     } catch (error) {
